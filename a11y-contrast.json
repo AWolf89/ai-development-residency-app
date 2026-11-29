@@ -112,5 +112,11 @@
     "fg": "#2e6b3f",
     "bg": "#e2efe5",
     "use": "text"
+  },
+  {
+    "name": "skip-to-main link label (white on sidebar navy)",
+    "fg": "#ffffff",
+    "bg": "#1d2433",
+    "use": "text"
   }
 ]
