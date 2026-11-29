@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+import react from "@vitejs/plugin-react";
 
 // Unit-test runner for the Career Evidence Agent.
 //
@@ -10,6 +11,8 @@ import { defineConfig } from "vitest/config";
 // produce brittle tests. The `coverage.include` list below is the set the 80%
 // floor applies to; add each new pure-logic module to it as it lands.
 export default defineConfig({
+  // React plugin so JSX/TSX in component tests compiles with the React 19 runtime.
+  plugins: [react()],
   // Match the tsconfig `@/*` -> `src/*` path alias so runtime (value) imports across
   // modules resolve in tests, not just type-only imports (which are elided).
   resolve: {
@@ -18,8 +21,10 @@ export default defineConfig({
     },
   },
   test: {
-    environment: "node", // pure functions today; add jsdom when we test components
-    include: ["src/**/*.test.ts"],
+    // Default is `node` for the pure-logic suites; component tests (`*.test.tsx`)
+    // opt into jsdom per-file with a `// @vitest-environment jsdom` docblock.
+    environment: "node",
+    include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
     coverage: {
       provider: "v8",
       reporter: ["text", "text-summary"],

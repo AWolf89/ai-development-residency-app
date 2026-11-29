@@ -47,6 +47,9 @@ export type DecisionRecordInput = {
 export type ValidationResult =
   { ok: true; value: DecisionRecordInput } | { ok: false; error: string };
 
+/** A single field-level error: which required field failed and its message. */
+export type FieldError = { field: RequiredField; message: string };
+
 // A required free-text field: must be a non-empty string once trimmed.
 const requiredText = z.string().trim().min(1);
 
@@ -93,9 +96,19 @@ const schema = z.object({
   attributionNote: optionalText,
 });
 
-// User-facing message for the first field that fails, keyed by field path.
-// Field order here is the order problems are reported in.
-const FIELD_ERRORS: Record<string, string> = {
+// The required fields, in the order problems are reported in (also the DOM order
+// of the fields in the form, so the error summary reads top-to-bottom).
+export const REQUIRED_FIELDS = [
+  "title",
+  "situation",
+  "decision",
+  "outcome",
+  "source",
+] as const;
+export type RequiredField = (typeof REQUIRED_FIELDS)[number];
+
+// User-facing message for each required field that fails, keyed by field path.
+const FIELD_ERRORS: Record<RequiredField, string> = {
   title: "Enter a title.",
   situation: "Describe the situation.",
   decision: "Describe the decision you made.",
@@ -103,12 +116,46 @@ const FIELD_ERRORS: Record<string, string> = {
   source: "Choose a source: artifact or self-reported.",
 };
 
-const ERROR_ORDER = ["title", "situation", "decision", "outcome", "source"];
+/**
+ * Collect *every* required field that fails validation, in a stable order (AC
+ * A11Y-6: all invalid fields are identified at once, not fail-fast). Returns an
+ * empty array when the input is valid.
+ *
+ * Pure and framework-free (Humble Object) so the form can map each entry to a
+ * field's `aria-invalid`/`aria-describedby` and to an error-summary item, and so
+ * it is unit-testable with canned inputs.
+ */
+export function collectDecisionRecordErrors(input: unknown): FieldError[] {
+  const parsed = schema.safeParse(input);
+  if (parsed.success) {
+    return [];
+  }
+
+  const failedFields = new Set(
+    parsed.error.issues.map((issue) => String(issue.path[0] ?? ""))
+  );
+
+  const errors: FieldError[] = [];
+  for (const field of REQUIRED_FIELDS) {
+    if (failedFields.has(field)) {
+      errors.push({ field, message: FIELD_ERRORS[field] });
+    }
+  }
+
+  // Fallback for a non-object input (no matching paths) that is still invalid.
+  if (errors.length === 0) {
+    errors.push({ field: "title", message: FIELD_ERRORS.title });
+  }
+
+  return errors;
+}
 
 /**
  * Validate raw input (e.g. from a form) into a clean decision record.
  * Returns a discriminated union: `{ ok: true, value }` or `{ ok: false, error }`
- * with a single, human-readable message for the first problem found.
+ * with a single, human-readable message for the first problem found. Kept as the
+ * single save gate used by the Server Action; the form uses
+ * {@link collectDecisionRecordErrors} to surface all errors at once.
  */
 export function validateDecisionRecord(input: unknown): ValidationResult {
   const parsed = schema.safeParse(input);
@@ -116,16 +163,6 @@ export function validateDecisionRecord(input: unknown): ValidationResult {
     return { ok: true, value: parsed.data };
   }
 
-  const failedFields = new Set(
-    parsed.error.issues.map((issue) => String(issue.path[0] ?? ""))
-  );
-
-  for (const field of ERROR_ORDER) {
-    if (failedFields.has(field)) {
-      return { ok: false, error: FIELD_ERRORS[field] };
-    }
-  }
-
-  // Fallback for a non-object input or any unmapped issue.
-  return { ok: false, error: "Enter a title." };
+  const [first] = collectDecisionRecordErrors(input);
+  return { ok: false, error: first.message };
 }
