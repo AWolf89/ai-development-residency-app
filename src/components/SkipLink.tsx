@@ -31,8 +31,10 @@ export default function SkipLink() {
         position: "fixed",
         top: 8,
         left: 8,
-        // Above the fixed mobile AppBar (1100) and the sidebar Drawer (1200).
-        zIndex: (theme) => theme.zIndex.modal + 1,
+        // Above the fixed mobile AppBar (1100) and the sidebar Drawer (1200) on
+        // MUI's zIndex scale. A plain number (not a theme callback): this renders
+        // from the Server Component shell, so the sx must stay serializable.
+        zIndex: 1400,
         px: 2,
         py: 1,
         borderRadius: 1,
