@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   validateDecisionRecord,
+  collectDecisionRecordErrors,
+  REQUIRED_FIELDS,
   DECISION_SOURCES,
   type DecisionRecordInput,
 } from "./validation";
@@ -181,5 +183,67 @@ describe("validateDecisionRecord", () => {
       expect(result.value.cue).toBeUndefined();
       expect(result.value.why).toBeUndefined();
     }
+  });
+});
+
+// A11Y-6 (WCAG 3.3.1): the form marks ALL invalid fields at once, so the pure
+// collector must report every missing required field, not just the first.
+describe("collectDecisionRecordErrors", () => {
+  const complete: DecisionRecordInput = {
+    title: "Rebuilt the nightly export",
+    situation: "The nightly export kept timing out under load.",
+    decision: "I switched it to a streamed, chunked writer.",
+    outcome: "Runtime dropped from 40min to 6min and stopped failing.",
+    source: "self_reported",
+    isMetric: false,
+  };
+
+  it("returns no errors for a valid record", () => {
+    expect(collectDecisionRecordErrors(complete)).toEqual([]);
+  });
+
+  it("returns EVERY missing required field for an empty submission (A11Y-6)", () => {
+    const errors = collectDecisionRecordErrors({});
+    expect(errors.map((e) => e.field)).toEqual([...REQUIRED_FIELDS]);
+    // every entry carries a non-empty, human-readable message
+    for (const e of errors) {
+      expect(e.message.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("reports fields in a stable top-to-bottom order", () => {
+    const errors = collectDecisionRecordErrors({
+      // provide decision only; title/situation/outcome/source missing
+      decision: "I made a call.",
+    });
+    expect(errors.map((e) => e.field)).toEqual([
+      "title",
+      "situation",
+      "outcome",
+      "source",
+    ]);
+  });
+
+  it("reports only the fields that are actually invalid", () => {
+    const errors = collectDecisionRecordErrors({ ...complete, outcome: "" });
+    expect(errors.map((e) => e.field)).toEqual(["outcome"]);
+  });
+
+  it("treats a whitespace-only required field as missing", () => {
+    const errors = collectDecisionRecordErrors({ ...complete, title: "   " });
+    expect(errors.map((e) => e.field)).toEqual(["title"]);
+  });
+
+  it("flags a missing source (A11Y-6)", () => {
+    const { source: _omit, ...rest } = complete;
+    void _omit;
+    const errors = collectDecisionRecordErrors(rest);
+    expect(errors.map((e) => e.field)).toEqual(["source"]);
+  });
+
+  it("falls back to a title error for a non-object input", () => {
+    expect(collectDecisionRecordErrors(null)).toEqual([
+      { field: "title", message: "Enter a title." },
+    ]);
   });
 });

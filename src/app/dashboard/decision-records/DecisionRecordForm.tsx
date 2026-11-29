@@ -7,6 +7,7 @@ import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
 import FormControl from "@mui/material/FormControl";
 import FormControlLabel from "@mui/material/FormControlLabel";
+import FormHelperText from "@mui/material/FormHelperText";
 import InputLabel from "@mui/material/InputLabel";
 import Link from "@mui/material/Link";
 import MenuItem from "@mui/material/MenuItem";
@@ -16,9 +17,10 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { saveDecisionRecordAction } from "@/lib/decision-records/actions";
 import {
-  validateDecisionRecord,
+  collectDecisionRecordErrors,
   DECISION_SOURCES,
   type DecisionSource,
+  type RequiredField,
 } from "@/lib/decision-records/validation";
 import type { UserFile } from "@/lib/decision-records/queries";
 import { CLAIM_CATEGORIES, type ClaimCategory } from "@/lib/claims/types";
@@ -59,6 +61,27 @@ const SOURCE_LABELS: Record<DecisionSource, string> = {
   self_reported: "Self-reported",
 };
 
+// Stable DOM ids for each required field's control and its helper/error text, so
+// errors can be tied to fields (aria-describedby) and the summary can link/focus
+// each one (WCAG 3.3.1 / 3.3.3).
+const FIELD_IDS: Record<RequiredField, string> = {
+  title: "dr-title",
+  situation: "dr-situation",
+  decision: "dr-decision",
+  outcome: "dr-outcome",
+  source: "dr-source",
+};
+const helperId = (field: RequiredField) => `${FIELD_IDS[field]}-helper`;
+
+// Short, human names used in the error-summary links.
+const FIELD_LABELS: Record<RequiredField, string> = {
+  title: "Title",
+  situation: "Situation",
+  decision: "Decision",
+  outcome: "Outcome",
+  source: "Source",
+};
+
 const EMPTY: DecisionRecordFormValues = {
   title: "",
   situation: "",
@@ -86,22 +109,29 @@ export default function DecisionRecordForm({
     ...initialValues,
   });
   const [step, setStep] = useState<"fill" | "review">("fill");
-  const [clientError, setClientError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<
+    Array<{ field: RequiredField; message: string }>
+  >([]);
   const [state, formAction, pending] = useActionState(
     saveDecisionRecordAction,
     undefined
   );
-  const errorRef = useRef<HTMLDivElement>(null);
+  const summaryRef = useRef<HTMLDivElement>(null);
+
+  // Message for a given required field, or undefined when it currently passes.
+  const errorFor = (field: RequiredField) =>
+    fieldErrors.find((e) => e.field === field)?.message;
 
   const set =
     (key: keyof DecisionRecordFormValues) =>
     (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
       setValues((v) => ({ ...v, [key]: event.target.value }));
 
-  // Reuse the tested pure validator so the client prompt (AC6) and the server
-  // check give the same result; the server re-validates on submit regardless.
+  // Reuse the tested pure collector so the client prompt and the server check
+  // use the same rules; the server re-validates on submit regardless. Collect
+  // ALL invalid required fields at once (WCAG 3.3.1) rather than failing fast.
   function goToReview() {
-    const result = validateDecisionRecord({
+    const errors = collectDecisionRecordErrors({
       title: values.title,
       situation: values.situation,
       cue: values.cue,
@@ -114,15 +144,21 @@ export default function DecisionRecordForm({
       contribution: values.contribution,
       attributionNote: values.attributionNote,
     });
-    if (!result.ok) {
-      setClientError(result.error);
-      // Move focus to the message so screen-reader users hear it.
-      requestAnimationFrame(() => errorRef.current?.focus());
+    if (errors.length > 0) {
+      setFieldErrors(errors);
+      // Move focus to the summary so screen-reader users hear the whole list.
+      requestAnimationFrame(() => summaryRef.current?.focus());
       return;
     }
-    setClientError(null);
+    setFieldErrors([]);
     setStep("review");
   }
+
+  // Focus a field from its summary link (works for text inputs and the Select).
+  const focusField = (field: RequiredField) => (event: React.MouseEvent) => {
+    event.preventDefault();
+    document.getElementById(FIELD_IDS[field])?.focus();
+  };
 
   if (state?.notice) {
     return (
@@ -209,20 +245,60 @@ export default function DecisionRecordForm({
 
       {step === "fill" ? (
         <Stack spacing={2}>
-          {clientError ? (
-            <Alert severity="error" role="alert" tabIndex={-1} ref={errorRef}>
-              {clientError}
+          {fieldErrors.length > 0 ? (
+            <Alert
+              severity="error"
+              role="alert"
+              tabIndex={-1}
+              ref={summaryRef}
+              aria-labelledby="dr-error-summary-heading"
+            >
+              <Typography
+                id="dr-error-summary-heading"
+                component="h3"
+                variant="subtitle2"
+                sx={{ fontWeight: 700 }}
+              >
+                {fieldErrors.length === 1
+                  ? "There is 1 problem to fix:"
+                  : `There are ${fieldErrors.length} problems to fix:`}
+              </Typography>
+              <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
+                {fieldErrors.map((e) => (
+                  <li key={e.field}>
+                    <Link
+                      href={`#${FIELD_IDS[e.field]}`}
+                      onClick={focusField(e.field)}
+                    >
+                      {FIELD_LABELS[e.field]}: {e.message}
+                    </Link>
+                  </li>
+                ))}
+              </Box>
             </Alert>
           ) : null}
 
           <TextField
+            id={FIELD_IDS.title}
             label="Title"
             value={values.title}
             onChange={set("title")}
             required
             fullWidth
+            error={Boolean(errorFor("title"))}
+            helperText={errorFor("title")}
+            slotProps={{
+              htmlInput: {
+                "aria-invalid": Boolean(errorFor("title")),
+                "aria-describedby": errorFor("title")
+                  ? helperId("title")
+                  : undefined,
+              },
+              formHelperText: { id: helperId("title") },
+            }}
           />
           <TextField
+            id={FIELD_IDS.situation}
             label="Situation"
             value={values.situation}
             onChange={set("situation")}
@@ -230,7 +306,17 @@ export default function DecisionRecordForm({
             fullWidth
             multiline
             minRows={2}
-            helperText="The context the decision was made in."
+            error={Boolean(errorFor("situation"))}
+            helperText={
+              errorFor("situation") ?? "The context the decision was made in."
+            }
+            slotProps={{
+              htmlInput: {
+                "aria-invalid": Boolean(errorFor("situation")),
+                "aria-describedby": helperId("situation"),
+              },
+              formHelperText: { id: helperId("situation") },
+            }}
           />
           <TextField
             label="Cue"
@@ -242,6 +328,7 @@ export default function DecisionRecordForm({
             helperText="What you noticed that prompted the decision. Optional, recommended."
           />
           <TextField
+            id={FIELD_IDS.decision}
             label="Decision"
             value={values.decision}
             onChange={set("decision")}
@@ -249,7 +336,15 @@ export default function DecisionRecordForm({
             fullWidth
             multiline
             minRows={2}
-            helperText="The decision you made."
+            error={Boolean(errorFor("decision"))}
+            helperText={errorFor("decision") ?? "The decision you made."}
+            slotProps={{
+              htmlInput: {
+                "aria-invalid": Boolean(errorFor("decision")),
+                "aria-describedby": helperId("decision"),
+              },
+              formHelperText: { id: helperId("decision") },
+            }}
           />
           <TextField
             label="Why"
@@ -261,6 +356,7 @@ export default function DecisionRecordForm({
             helperText="Your reasoning. Optional, recommended."
           />
           <TextField
+            id={FIELD_IDS.outcome}
             label="Outcome"
             value={values.outcome}
             onChange={set("outcome")}
@@ -268,10 +364,20 @@ export default function DecisionRecordForm({
             fullWidth
             multiline
             minRows={2}
-            helperText="What resulted from the decision."
+            error={Boolean(errorFor("outcome"))}
+            helperText={
+              errorFor("outcome") ?? "What resulted from the decision."
+            }
+            slotProps={{
+              htmlInput: {
+                "aria-invalid": Boolean(errorFor("outcome")),
+                "aria-describedby": helperId("outcome"),
+              },
+              formHelperText: { id: helperId("outcome") },
+            }}
           />
 
-          <FormControl fullWidth required>
+          <FormControl fullWidth required error={Boolean(errorFor("source"))}>
             <InputLabel id="dr-source-label">Source</InputLabel>
             <Select
               labelId="dr-source-label"
@@ -283,6 +389,11 @@ export default function DecisionRecordForm({
                   source: e.target.value as DecisionSource,
                 }))
               }
+              SelectDisplayProps={{ id: FIELD_IDS.source }}
+              aria-invalid={Boolean(errorFor("source"))}
+              aria-describedby={
+                errorFor("source") ? helperId("source") : undefined
+              }
             >
               {DECISION_SOURCES.map((s) => (
                 <MenuItem key={s} value={s}>
@@ -290,6 +401,11 @@ export default function DecisionRecordForm({
                 </MenuItem>
               ))}
             </Select>
+            {errorFor("source") ? (
+              <FormHelperText id={helperId("source")}>
+                {errorFor("source")}
+              </FormHelperText>
+            ) : null}
           </FormControl>
 
           <FormControl fullWidth>
