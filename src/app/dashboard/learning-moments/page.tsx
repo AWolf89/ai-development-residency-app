@@ -1,4 +1,6 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { STATIC_TITLES } from "@/lib/metadata/titles";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
@@ -22,6 +24,8 @@ const PAGE_SX = {
  * target roles (RLS-scoped) so the form can offer an optional artifact/role link; all capture
  * logic lives in the tested pure modules behind the Server Action.
  */
+export const metadata: Metadata = { title: STATIC_TITLES.learningMoments };
+
 export default async function LearningMomentsPage() {
   const supabase = await createClient();
   const {

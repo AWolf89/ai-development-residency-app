@@ -1,10 +1,14 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { STATIC_TITLES } from "@/lib/metadata/titles";
 import Box from "@mui/material/Box";
 import Link from "@mui/material/Link";
 import Stack from "@mui/material/Stack";
 import { createClient } from "@/lib/supabase/server";
 import PageHeading from "@/components/PageHeading";
 import TargetRoleForm from "../TargetRoleForm";
+
+export const metadata: Metadata = { title: STATIC_TITLES.newTargetRole };
 
 export default async function NewTargetRolePage() {
   const supabase = await createClient();

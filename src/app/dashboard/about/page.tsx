@@ -4,6 +4,7 @@ import Link from "@mui/material/Link";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { serifStack } from "@/theme-tokens";
+import { STATIC_TITLES } from "@/lib/metadata/titles";
 
 const PAGE_SX = {
   px: { xs: 2, md: 7 },
@@ -11,9 +12,7 @@ const PAGE_SX = {
   maxWidth: 820,
 } as const;
 
-export const metadata: Metadata = {
-  title: "Data & attributions — Career Evidence Agent",
-};
+export const metadata: Metadata = { title: STATIC_TITLES.about };
 
 const CC_BY = "https://creativecommons.org/licenses/by/4.0/";
 

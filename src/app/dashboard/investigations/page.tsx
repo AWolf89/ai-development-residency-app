@@ -1,4 +1,6 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { STATIC_TITLES } from "@/lib/metadata/titles";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import { createClient } from "@/lib/supabase/server";
@@ -19,6 +21,8 @@ const PAGE_SX = {
  * pure assembler, and renders it. There is no queue table — the list is rebuilt on each visit, so
  * an item disappears the moment its source signal clears. Nothing is written here.
  */
+export const metadata: Metadata = { title: STATIC_TITLES.investigations };
+
 export default async function InvestigationsPage() {
   const supabase = await createClient();
   const {

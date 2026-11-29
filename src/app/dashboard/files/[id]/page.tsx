@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
@@ -16,6 +17,21 @@ const PAGE_SX = {
   py: { xs: 4, md: 6 },
   maxWidth: 1180,
 } as const;
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}): Promise<Metadata> {
+  const { id } = await params;
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return {};
+  const file = await getFileDetail(supabase, user.id, id);
+  return file ? { title: file.fileName } : {};
+}
 
 export default async function FileDetailPage({
   params,

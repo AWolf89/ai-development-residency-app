@@ -1,4 +1,6 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { STATIC_TITLES } from "@/lib/metadata/titles";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
@@ -26,6 +28,8 @@ const PAGE_SX = {
  *  - `?file=<id>` → start a fresh run on that file and redirect to its `?run=<id>`.
  *  - neither      → the start screen: pick an uploaded file to begin.
  */
+export const metadata: Metadata = { title: STATIC_TITLES.flow };
+
 export default async function FlowPage({
   searchParams,
 }: {
