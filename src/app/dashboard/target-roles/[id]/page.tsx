@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
@@ -9,9 +10,22 @@ import {
   getTargetRoleById,
   getRequirementsForRoles,
 } from "@/lib/target-roles/queries";
+import { editTitle } from "@/lib/metadata/titles";
 import PageHeading from "@/components/PageHeading";
 import TargetRoleForm from "../TargetRoleForm";
 import DeleteTargetRoleButton from "../DeleteTargetRoleButton";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}): Promise<Metadata> {
+  const { id } = await params;
+  const supabase = await createClient();
+  const role = await getTargetRoleById(supabase, id);
+  if (!role) return {};
+  return { title: editTitle(role.title?.trim() || "target role") };
+}
 
 export default async function EditTargetRolePage({
   params,

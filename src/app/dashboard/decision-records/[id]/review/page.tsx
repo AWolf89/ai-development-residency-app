@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
@@ -11,6 +12,7 @@ import {
   getReviewFlags,
 } from "@/lib/reviewer/queries";
 import type { ReviewFlag } from "@/lib/reviewer/types";
+import { reviewTitle } from "@/lib/metadata/titles";
 import PageHeading from "@/components/PageHeading";
 import ReviewPanel from "./ReviewPanel";
 
@@ -19,6 +21,18 @@ import ReviewPanel from "./ReviewPanel";
  * record and accept / edit / reject the flags. Auth and RLS scope everything to the owner; the
  * HITL-gated persistence lives in the orchestrator the client actions call.
  */
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}): Promise<Metadata> {
+  const { id } = await params;
+  const supabase = await createClient();
+  const record = await getDecisionRecordById(supabase, id);
+  if (!record) return {};
+  return { title: reviewTitle(record.title?.trim() || "decision record") };
+}
+
 export default async function ReviewRecordPage({
   params,
 }: {

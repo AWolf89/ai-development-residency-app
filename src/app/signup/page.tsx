@@ -1,5 +1,9 @@
+import type { Metadata } from "next";
 import AuthForm from "@/components/AuthForm";
 import { signup } from "@/lib/auth/actions";
+import { STATIC_TITLES } from "@/lib/metadata/titles";
+
+export const metadata: Metadata = { title: STATIC_TITLES.signup };
 
 export default function SignupPage() {
   return (

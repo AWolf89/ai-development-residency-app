@@ -1,4 +1,6 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { STATIC_TITLES } from "@/lib/metadata/titles";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Card from "@mui/material/Card";
@@ -132,6 +134,8 @@ const TH_SX = {
   color: "text.secondary",
   borderBottom: `1px solid ${brand.hairline}`,
 } as const;
+
+export const metadata: Metadata = { title: STATIC_TITLES.gapCheck };
 
 export default async function GapCheckPage({
   searchParams,

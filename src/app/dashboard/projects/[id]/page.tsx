@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import Box from "@mui/material/Box";
 import Card from "@mui/material/Card";
@@ -6,7 +7,7 @@ import Link from "@mui/material/Link";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { createClient } from "@/lib/supabase/server";
-import { getProjectHub } from "@/lib/projects/queries";
+import { getProject, getProjectHub } from "@/lib/projects/queries";
 import {
   CLAIM_BADGE_META,
   DISPLAY_STATUS_META,
@@ -93,6 +94,21 @@ function ClaimBadgeChip({ badge }: { badge: ClaimBadge }) {
       {meta.label}
     </Box>
   );
+}
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}): Promise<Metadata> {
+  const { id } = await params;
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return {};
+  const project = await getProject(supabase, user.id, id);
+  return project ? { title: project.name } : {};
 }
 
 export default async function ProjectHubPage({

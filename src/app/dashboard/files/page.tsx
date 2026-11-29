@@ -1,4 +1,6 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { STATIC_TITLES } from "@/lib/metadata/titles";
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
 import Stack from "@mui/material/Stack";
@@ -18,6 +20,8 @@ const PAGE_SX = {
   py: { xs: 4, md: 6 },
   maxWidth: 1180,
 } as const;
+
+export const metadata: Metadata = { title: STATIC_TITLES.files };
 
 export default async function FilesPage() {
   const supabase = await createClient();

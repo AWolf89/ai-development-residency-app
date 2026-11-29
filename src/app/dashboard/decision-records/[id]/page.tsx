@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import Box from "@mui/material/Box";
 import Link from "@mui/material/Link";
@@ -9,8 +10,21 @@ import {
   getUserFiles,
 } from "@/lib/decision-records/queries";
 import { getProjects } from "@/lib/projects/queries";
+import { editTitle } from "@/lib/metadata/titles";
 import PageHeading from "@/components/PageHeading";
 import DecisionRecordForm from "../DecisionRecordForm";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}): Promise<Metadata> {
+  const { id } = await params;
+  const supabase = await createClient();
+  const record = await getDecisionRecordById(supabase, id);
+  if (!record) return {};
+  return { title: editTitle(record.title?.trim() || "decision record") };
+}
 
 export default async function EditDecisionRecordPage({
   params,

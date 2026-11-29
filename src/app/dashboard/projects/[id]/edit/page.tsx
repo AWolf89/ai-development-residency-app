@@ -1,9 +1,11 @@
+import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import Box from "@mui/material/Box";
 import Link from "@mui/material/Link";
 import Stack from "@mui/material/Stack";
 import { createClient } from "@/lib/supabase/server";
 import { getProject } from "@/lib/projects/queries";
+import { editTitle } from "@/lib/metadata/titles";
 import PageHeading from "@/components/PageHeading";
 import ProjectForm from "../../ProjectForm";
 
@@ -12,6 +14,21 @@ const PAGE_SX = {
   py: { xs: 4, md: 6 },
   maxWidth: 820,
 } as const;
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}): Promise<Metadata> {
+  const { id } = await params;
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return {};
+  const project = await getProject(supabase, user.id, id);
+  return project ? { title: editTitle(project.name) } : {};
+}
 
 export default async function EditProjectPage({
   params,

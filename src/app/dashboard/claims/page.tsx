@@ -1,4 +1,6 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { STATIC_TITLES } from "@/lib/metadata/titles";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Stack from "@mui/material/Stack";
@@ -22,6 +24,8 @@ const PAGE_SX = {
  * focused on reviewing evidence rather than editing profile/target-role settings. Keeps its
  * own auth guard like every other signed-in page.
  */
+export const metadata: Metadata = { title: STATIC_TITLES.claims };
+
 export default async function ReviewClaimsPage() {
   const supabase = await createClient();
   const {

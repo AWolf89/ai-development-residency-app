@@ -1,4 +1,6 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { STATIC_TITLES } from "@/lib/metadata/titles";
 import Box from "@mui/material/Box";
 import Link from "@mui/material/Link";
 import Stack from "@mui/material/Stack";
@@ -7,6 +9,8 @@ import { getUserFiles } from "@/lib/decision-records/queries";
 import { getProjects } from "@/lib/projects/queries";
 import PageHeading from "@/components/PageHeading";
 import DecisionRecordForm from "../DecisionRecordForm";
+
+export const metadata: Metadata = { title: STATIC_TITLES.newDecisionRecord };
 
 export default async function NewDecisionRecordPage() {
   const supabase = await createClient();
