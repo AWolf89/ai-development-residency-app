@@ -31,7 +31,7 @@ describe("SkipLink", () => {
 
 describe("dashboard shell (SC 2.4.1 bypass blocks)", () => {
   const html = renderToStaticMarkup(
-    createElement(DashboardLayout, null, createElement("p", null, "page body")),
+    createElement(DashboardLayout, null, createElement("p", null, "page body"))
   );
 
   it("places the skip link as the first focusable element, before the nav", () => {
