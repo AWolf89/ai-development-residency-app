@@ -11,6 +11,7 @@ import type { TargetRoleRepository } from "./save";
 import type { TargetRoleRow, RoleRequirementRow } from "./mappers";
 import type { FrameworkItem } from "./matching";
 import { pickOnetSearchTerm } from "./matching";
+import type { OverviewRepository, ReferenceRow } from "./overview";
 import {
   rankOccupationSuggestions,
   rankFrameworkRoles,
@@ -269,6 +270,91 @@ export async function getOccupationAttributes(
       importance: Number(payload.data_value) || 0,
     };
   });
+}
+
+/**
+ * Supabase-backed OverviewRepository for the read-only Role Overview (ADR-0028).
+ * Thin "humble" adapter: SDK calls only. Reference reads are read-only to all
+ * users; the one write (persistJobFunctionCode) is RLS-scoped to the owner's role
+ * and is a naturally-idempotent absolute overwrite of the existing column.
+ */
+export function createSupabaseOverviewRepository(
+  supabase: ServerClient
+): OverviewRepository {
+  return {
+    async getJobFunctions(): Promise<FrameworkRoleCandidate[]> {
+      const { data, error } = await supabase
+        .from("reference_items")
+        .select("id, name, external_id, payload")
+        .eq("source", FRAMEWORK_SOURCE)
+        .eq("entity_type", JOB_FUNCTION_ENTITY);
+      if (error) {
+        throw new Error(error.message);
+      }
+      return (data ?? []).map((r) => ({
+        id: r.id as string,
+        name: r.name as string,
+        code: r.external_id as string,
+        aliases: parseRoleAliases((r.payload ?? {}) as Record<string, unknown>),
+      }));
+    },
+
+    async getJobFunctionPayload(code: string) {
+      const value = code.trim();
+      if (value.length === 0) {
+        return null;
+      }
+      const { data, error } = await supabase
+        .from("reference_items")
+        .select("payload")
+        .eq("source", FRAMEWORK_SOURCE)
+        .eq("entity_type", JOB_FUNCTION_ENTITY)
+        .eq("external_id", value)
+        .maybeSingle();
+      if (error) {
+        throw new Error(error.message);
+      }
+      return data ? ((data.payload ?? {}) as Record<string, unknown>) : null;
+    },
+
+    async hydrate(entityType: string, slugs: string[]) {
+      const map = new Map<string, ReferenceRow>();
+      const unique = [...new Set(slugs.filter((s) => s.length > 0))];
+      if (unique.length === 0) {
+        return map;
+      }
+      const { data, error } = await supabase
+        .from("reference_items")
+        .select("external_id, name, payload")
+        .eq("source", FRAMEWORK_SOURCE)
+        .eq("entity_type", entityType)
+        .in("external_id", unique);
+      if (error) {
+        throw new Error(error.message);
+      }
+      for (const r of data ?? []) {
+        const slug = r.external_id as string;
+        map.set(slug, {
+          slug,
+          name: (r.name as string) ?? "",
+          payload: (r.payload ?? {}) as Record<string, unknown>,
+        });
+      }
+      return map;
+    },
+
+    async persistJobFunctionCode(roleId: string, code: string) {
+      // RLS scopes the update to the owner's row; a non-owner or missing id
+      // updates nothing. Absolute overwrite → naturally idempotent (ADR-0028).
+      const { error } = await supabase
+        .from("target_roles")
+        .update({ source_occupation_code: code })
+        .eq("id", roleId);
+      if (error) {
+        throw new Error(error.message);
+      }
+    },
+  };
 }
 
 export function createSupabaseTargetRoleRepository(

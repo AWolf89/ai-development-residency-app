@@ -3,9 +3,6 @@ import { redirect } from "next/navigation";
 import { STATIC_TITLES } from "@/lib/metadata/titles";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import Card from "@mui/material/Card";
-import CardActionArea from "@mui/material/CardActionArea";
-import CardContent from "@mui/material/CardContent";
 import Divider from "@mui/material/Divider";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
@@ -16,84 +13,23 @@ import { summarize, summaryLine } from "@/lib/claims/presentation";
 import {
   getTargetRoles,
   getRequirementsForRoles,
-  type TargetRoleListItem,
   type RoleRequirementItem,
 } from "@/lib/target-roles/queries";
+import { summarizeRequirementSources } from "@/lib/target-roles/presentation";
 import { collectHealthInputs } from "@/lib/evidence-health/signals";
 import { buildHealth } from "@/lib/evidence-health/build";
-import StatusChip from "@/components/StatusChip";
 import PageHeading from "@/components/PageHeading";
-import { brand, type TagTone } from "@/theme-tokens";
 import ProfileForm from "./ProfileForm";
 import ClaimsBrowser from "./ClaimsBrowser";
 import ExportButton from "./ExportButton";
 import EvidenceHealthSection from "./EvidenceHealthSection";
-
-const REQUIREMENT_SOURCE: Record<string, { label: string; tone: TagTone }> = {
-  framework: { label: "Framework", tone: "green" },
-  onet: { label: "O*NET", tone: "blue" },
-  job_description: { label: "Job description", tone: "gray" },
-};
+import TargetRoleCard from "./TargetRoleCard";
 
 const PAGE_SX = {
   px: { xs: 2, md: 7 },
   py: { xs: 4, md: 6 },
   maxWidth: 1180,
 } as const;
-
-function TargetRoleCard({
-  role,
-  requirements,
-}: {
-  role: TargetRoleListItem;
-  requirements: RoleRequirementItem[];
-}) {
-  const created = new Date(role.created_at).toLocaleDateString();
-  return (
-    <Card
-      variant="outlined"
-      sx={{ borderLeft: `4px solid ${brand.tag.blue.fg}` }}
-    >
-      <CardActionArea
-        href={`/dashboard/target-roles/${role.id}`}
-        aria-label={`Edit target role: ${role.title}`}
-      >
-        <CardContent>
-          <Typography variant="subtitle1" component="h3">
-            {role.title}
-          </Typography>
-          <Typography variant="caption" color="text.secondary">
-            Saved {created} · {requirements.length} requirement
-            {requirements.length === 1 ? "" : "s"}
-          </Typography>
-          <Stack
-            component="ul"
-            spacing={0.5}
-            sx={{ listStyle: "none", m: 0, mt: 1, p: 0 }}
-          >
-            {requirements.map((req) => (
-              <Stack
-                key={req.id}
-                component="li"
-                direction="row"
-                spacing={1}
-                sx={{ alignItems: "center", gap: 1 }}
-              >
-                {req.source && REQUIREMENT_SOURCE[req.source] ? (
-                  <StatusChip
-                    label={REQUIREMENT_SOURCE[req.source].label}
-                    tone={REQUIREMENT_SOURCE[req.source].tone}
-                  />
-                ) : null}
-                <Typography variant="body2">{req.requirement_text}</Typography>
-              </Stack>
-            ))}
-          </Stack>
-        </CardContent>
-      </CardActionArea>
-    </Card>
-  );
-}
 
 export const metadata: Metadata = { title: STATIC_TITLES.dashboard };
 
@@ -217,14 +153,20 @@ export default async function DashboardPage() {
               component="ul"
               sx={{ listStyle: "none", m: 0, p: 0 }}
             >
-              {targetRoles.map((role) => (
-                <Box component="li" key={role.id}>
-                  <TargetRoleCard
-                    role={role}
-                    requirements={requirementsByRole.get(role.id) ?? []}
-                  />
-                </Box>
-              ))}
+              {targetRoles.map((role) => {
+                const reqs = requirementsByRole.get(role.id) ?? [];
+                return (
+                  <Box component="li" key={role.id}>
+                    <TargetRoleCard
+                      roleId={role.id}
+                      title={role.title}
+                      createdAt={role.created_at}
+                      requirementCount={reqs.length}
+                      sourceTags={summarizeRequirementSources(reqs)}
+                    />
+                  </Box>
+                );
+              })}
             </Stack>
           )}
         </Stack>

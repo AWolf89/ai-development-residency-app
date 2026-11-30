@@ -52,6 +52,28 @@ export async function getTargetRoleById(
   return (data as TargetRoleListItem | null) ?? null;
 }
 
+export type TargetRoleOverviewRow = {
+  id: string;
+  title: string;
+  source_occupation_code: string | null;
+};
+
+/**
+ * One target role with the fields the Role Overview resolver needs (RLS scopes it
+ * to the owner; a missing or foreign id returns null → the page 404s).
+ */
+export async function getTargetRoleForOverview(
+  supabase: ServerClient,
+  id: string
+): Promise<TargetRoleOverviewRow | null> {
+  const { data } = await supabase
+    .from("target_roles")
+    .select("id, title, source_occupation_code")
+    .eq("id", id)
+    .maybeSingle();
+  return (data as TargetRoleOverviewRow | null) ?? null;
+}
+
 /** The requirements for one or more target roles (RLS-scoped to the owner). */
 export async function getRequirementsForRoles(
   supabase: ServerClient,

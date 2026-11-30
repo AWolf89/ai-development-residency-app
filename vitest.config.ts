@@ -41,6 +41,8 @@ export default defineConfig({
         "src/lib/target-roles/source.ts",
         "src/lib/target-roles/mappers.ts",
         "src/lib/target-roles/save.ts",
+        "src/lib/target-roles/overview.ts",
+        "src/lib/target-roles/presentation.ts",
         "src/lib/reference/types.ts",
         "src/lib/reference/framework.ts",
         "src/lib/reference/onet.ts",
