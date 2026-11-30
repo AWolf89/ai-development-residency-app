@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { STATIC_TITLES } from "@/lib/metadata/titles";
 import Box from "@mui/material/Box";
-import Divider from "@mui/material/Divider";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { createClient } from "@/lib/supabase/server";
@@ -14,7 +13,7 @@ import {
 } from "@/lib/projects/health";
 import PageHeading from "@/components/PageHeading";
 import EvidenceLibraryTabs from "@/components/EvidenceLibraryTabs";
-import ProjectForm from "./ProjectForm";
+import NewProjectButton from "./NewProjectButton";
 import ProjectsList from "./ProjectsList";
 
 const PAGE_SX = {
@@ -61,24 +60,17 @@ export default async function ProjectsPage() {
         <PageHeading
           title="Projects"
           subtitle="Each project groups the sources, decisions, and claims from one piece of work. Open one to build its evidence."
+          action={<NewProjectButton />}
         />
 
         {cards.length === 0 ? (
           <Typography variant="body2" color="text.secondary">
-            No projects yet. Add one below, then assign your evidence to it.
+            No projects yet. Use “New project” to add one, then assign your
+            evidence to it.
           </Typography>
         ) : (
           <ProjectsList cards={cards} />
         )}
-
-        <Divider />
-
-        <Stack spacing={2}>
-          <Typography variant="h6" component="h2">
-            Add a project
-          </Typography>
-          <ProjectForm />
-        </Stack>
       </Stack>
     </Box>
   );
