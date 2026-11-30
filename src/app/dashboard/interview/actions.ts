@@ -12,6 +12,7 @@ import {
   skipQuestion,
   pauseInterview,
   acceptDraft,
+  linkToExisting,
   editDraft,
   acceptLearningMoment,
   rejectLearningMoment,
@@ -114,6 +115,20 @@ export async function acceptAction(formData: FormData): Promise<void> {
   if (!sessionId) return;
   const deps = await defaultDeps(userId);
   await acceptDraft(deps, { sessionId, userId });
+  revalidatePath(PATH);
+}
+
+/**
+ * Link the answer to an existing claim instead of saving a new record (GF5, ADR-0029). The ONLY
+ * control that links; it creates no new fragment. "Save as a new record" is the normal accept.
+ */
+export async function linkToExistingAction(formData: FormData): Promise<void> {
+  const userId = await userIdOrRedirect();
+  const sessionId = field(formData, "session_id");
+  const recordId = field(formData, "record_id");
+  if (!sessionId || !recordId) return;
+  const deps = await defaultDeps(userId);
+  await linkToExisting(deps, { sessionId, userId, recordId });
   revalidatePath(PATH);
 }
 

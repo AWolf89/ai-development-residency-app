@@ -20,8 +20,11 @@ import {
 import { draftTimeline } from "@/lib/interview/timeline";
 import { serifStack, brand } from "@/theme-tokens";
 import { presentationFor } from "@/lib/learning-moments/presentation";
+import { findDuplicatesForDraft } from "@/lib/dedupe/server";
+import type { DuplicateCandidate } from "@/lib/dedupe/types";
 import AnswerForm from "./AnswerForm";
 import PlaybackGate from "./PlaybackGate";
+import DedupeGate from "./DedupeGate";
 import LearningMomentGate from "./LearningMomentGate";
 import StartForm from "./StartForm";
 import TimelineReview from "./TimelineReview";
@@ -198,6 +201,65 @@ function LearningMomentCard({ turn }: { turn: InterviewTurnRow }) {
   );
 }
 
+/**
+ * The dedupe gate's card (GF5, ADR-0029): the same understood-draft playback, but the near
+ * duplicate(s) are called out and the user chooses to link to an existing claim or save a new
+ * record. Display-only; every write happens through DedupeGate's explicit buttons.
+ */
+function DedupeCard({
+  turn,
+  candidates,
+}: {
+  turn: InterviewTurnRow;
+  candidates: DuplicateCandidate[];
+}) {
+  const draft = turn.paraphrase;
+  return (
+    <Card
+      variant="outlined"
+      sx={{ borderLeft: `4px solid ${brand.accent}`, bgcolor: "#fff" }}
+    >
+      <CardContent>
+        <Stack spacing={1.5}>
+          <Typography sx={{ ...UPPER_LABEL_SX, color: brand.accentText }}>
+            You may have already captured this
+          </Typography>
+          {draft ? (
+            <Stack spacing={0.75}>
+              <Typography sx={{ fontFamily: serifStack, fontSize: 18 }}>
+                {draft.title}
+              </Typography>
+              <DraftField label="Decision" value={draft.decision} />
+              <DraftField label="Outcome" value={draft.outcome} />
+            </Stack>
+          ) : null}
+          <Typography variant="body2" color="text.secondary">
+            This looks like an existing claim:
+          </Typography>
+          <Box component="ul" sx={{ m: 0, pl: 3 }}>
+            {candidates.map((c) => (
+              <Typography component="li" key={c.recordId} sx={{ fontSize: 15 }}>
+                {c.title || "an existing record"}
+              </Typography>
+            ))}
+          </Box>
+          <Typography variant="body2" color="text.secondary">
+            Add this evidence to that claim so it stays one strong claim, or save
+            it as a separate record — your choice.
+          </Typography>
+          <DedupeGate
+            sessionId={turn.session_id}
+            candidates={candidates.map((c) => ({
+              recordId: c.recordId,
+              title: c.title,
+            }))}
+          />
+        </Stack>
+      </CardContent>
+    </Card>
+  );
+}
+
 export const metadata: Metadata = { title: STATIC_TITLES.interview };
 
 export default async function InterviewPage() {
@@ -219,6 +281,20 @@ export default async function InterviewPage() {
   const session = await getLatestInterviewSession(supabase);
   const turns = session ? await getTurnsForSession(supabase, session.id) : [];
   const latest = turns.length > 0 ? turns[turns.length - 1] : null;
+
+  // Dedupe gate (GF5, ADR-0029): when a draft is awaiting confirmation, check the user's existing
+  // claims for a near-duplicate. Best-effort read — no match (or any failure) ⇒ the normal gate.
+  const awaitingConfirmation =
+    latest?.status === "answered" && !!latest.paraphrase;
+  const dupeCandidates =
+    awaitingConfirmation && latest?.paraphrase
+      ? await findDuplicatesForDraft({
+          title: latest.paraphrase.title,
+          decision: latest.paraphrase.decision,
+          outcome: latest.paraphrase.outcome,
+          situation: latest.paraphrase.situation,
+        })
+      : [];
 
   // No session, or the last one is finished: offer to start a new interview.
   if (!session || session.status === "complete") {
@@ -304,7 +380,11 @@ export default async function InterviewPage() {
           ) : latest && latest.status === "answered" && latest.paraphrase ? (
             <>
               <QuestionCard turn={latest} />
-              <PlaybackCard turn={latest} />
+              {dupeCandidates.length > 0 ? (
+                <DedupeCard turn={latest} candidates={dupeCandidates} />
+              ) : (
+                <PlaybackCard turn={latest} />
+              )}
             </>
           ) : latest &&
             latest.status === "saved" &&

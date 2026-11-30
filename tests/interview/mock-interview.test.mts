@@ -12,6 +12,7 @@ import {
   submitAnswer,
   skipQuestion,
   acceptDraft,
+  linkToExisting,
   editDraft,
   rejectDraft,
   acceptLearningMoment,
@@ -815,6 +816,54 @@ function makeDeps(
   ok(
     again.state.status === "awaiting_answer",
     "the already-saved moment is adopted and the loop continues"
+  );
+}
+
+// N. linkToExisting (GF5): links the answer to an existing claim — stamps the turn with that
+// record id, creates NO new record, and continues the loop.
+{
+  const { deps, counters, store } = makeDeps();
+  const s = await startInterview(deps, {
+    userId: "u1",
+    title: "x",
+    questionBudget: 3,
+  });
+  await submitAnswer(deps, { sessionId: s.sessionId, userId: "u1", answer: "a" });
+  const linked = await linkToExisting(deps, {
+    sessionId: s.sessionId,
+    userId: "u1",
+    recordId: "existing-rec-42",
+  });
+  ok(counters.saves === 0, "link creates NO new decision record");
+  ok(
+    linked.state.status === "awaiting_answer",
+    "after linking, the loop continues to the next question"
+  );
+  const turns = await store.repo.getTurns(s.sessionId);
+  const linkedTurn = turns.find((t) => t.decision_record_id === "existing-rec-42");
+  ok(
+    linkedTurn?.status === "saved",
+    "the turn is stamped with the EXISTING record id and marked saved"
+  );
+}
+
+// N+1. linkToExisting is a no-op unless a draft is awaiting confirmation (nothing to link).
+{
+  const { deps, counters } = makeDeps();
+  const s = await startInterview(deps, {
+    userId: "u1",
+    title: "x",
+    questionBudget: 3,
+  });
+  const linked = await linkToExisting(deps, {
+    sessionId: s.sessionId,
+    userId: "u1",
+    recordId: "existing-rec-42",
+  });
+  ok(counters.saves === 0, "link before confirmation writes nothing");
+  ok(
+    linked.state.status === "awaiting_answer",
+    "link before confirmation is a no-op (still awaiting the answer)"
   );
 }
 

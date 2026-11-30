@@ -81,6 +81,13 @@ linking                --linked--> (continue / learning-moment gate)
 The proposal FSM gets the same shape per proposed record, between
 `awaiting_proposal_review --approve-->` and `persisting`.
 
+**Surfacing (server-rendered UI).** The interview page renders from the DB and the gate state is
+not persisted (no schema change), so detection runs as a **read while the confirmation renders**
+(`findDuplicatesForDraft`), not inside the `accept` round-trip. A near-duplicate ⇒ the page shows
+the dedupe gate: **"Add to existing"** routes through `link_existing → linking`; **"Save as a new
+record"** is the ordinary `accept`. A reload mid-gate falls back to the plain confirmation and the
+read re-runs — nothing is lost.
+
 **Invariant (extends ADR-0013 / ADR-0025):** every write (`saving` / `persisting` / `linking`)
 is reachable **only** from an explicit user decision step — `accept`/`approve` when no
 duplicate, or `save_new`/`link_existing` from the dedupe gate. No write shares a step with the

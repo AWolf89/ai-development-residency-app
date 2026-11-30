@@ -68,6 +68,16 @@ a parallel mechanism.
    user decision (`accept`/`approve` with no duplicate, or `save_new`/`link_existing`), never
    sharing a step with the gate prompt — re-proven by a unit test in each machine.
 
+   **Surfacing (refinement during build).** The interview UI is server-rendered from the DB and
+   the gate state is deliberately **not** persisted (no schema change), so detection runs as a
+   **read while the confirmation step renders** (`findDuplicatesForDraft`, best-effort) rather
+   than inside the `accept` round-trip. When it finds a near-duplicate the page shows the dedupe
+   gate; the user's **"Add to existing"** routes through the `link_existing` → `linking` edge and
+   **"Save as a new record"** is the ordinary `accept` save (production injects no detector into
+   `accept`, so it saves straight through). Behaviour and all ACs are unchanged — only the trigger
+   of the read moves from the orchestrator step to the render. A hard reload mid-gate falls back
+   to the plain confirmation and the user re-accepts (the read re-runs); nothing is lost.
+
 3. **Link, don't fork (the MVP action).** `link_existing` creates **no** new fragment:
    - interview — the turn is stamped with the chosen existing `decision_record_id` (the field
      already used for idempotency) and marked saved, so the recollection resolves onto the

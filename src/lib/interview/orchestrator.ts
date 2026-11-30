@@ -733,6 +733,43 @@ export async function acceptDraft(
   return { sessionId: params.sessionId, state: final };
 }
 
+/**
+ * Link this answer to an EXISTING claim instead of saving a new record (GF5, ADR-0029). The user
+ * saw the near-duplicate and chose it, so from `awaiting_confirmation` we enter the dedupe gate
+ * and dispatch `link_existing` — the only edge into `linking`, where the orchestrator stamps the
+ * turn with the chosen record id and creates no new fragment. A no-op in any other state.
+ */
+export async function linkToExisting(
+  deps: InterviewDeps,
+  params: { sessionId: string; userId: string; recordId: string }
+): Promise<InterviewRunResult> {
+  const { state, ctx } = await load(deps, params.sessionId, params.userId);
+  if (state.status !== "awaiting_confirmation") {
+    return { sessionId: params.sessionId, state };
+  }
+  // Reconstruct the (prompt-only) dedupe gate from the confirmed draft, then dispatch the user's
+  // link choice so the write is reached only through the FSM's link_existing edge.
+  const gate: InterviewState = {
+    status: "awaiting_dedupe_decision",
+    question: state.question,
+    answer: state.answer,
+    draft: state.draft,
+    learningMoment: state.learningMoment,
+    candidates: [
+      { recordId: params.recordId, title: "", similarity: 0, score: 0 },
+    ],
+    questionBudget: state.questionBudget,
+    askedCount: state.askedCount,
+    failureCount: state.failureCount,
+  };
+  const final = await advance(
+    deps,
+    ctx,
+    reduce(gate, { type: "link_existing", recordId: params.recordId })
+  );
+  return { sessionId: params.sessionId, state: final };
+}
+
 export async function editDraft(
   deps: InterviewDeps,
   params: { sessionId: string; userId: string }
