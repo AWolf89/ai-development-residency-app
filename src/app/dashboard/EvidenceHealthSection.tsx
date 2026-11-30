@@ -30,18 +30,26 @@ export default function EvidenceHealthSection({
         </Typography>
       </Box>
 
-      <Stack
-        direction={{ xs: "column", sm: "row" }}
-        spacing={2}
-        sx={{ alignItems: "stretch", flexWrap: "wrap" }}
+      <Box
+        sx={{
+          display: "grid",
+          // Uniform cards at every width: 1 col on phones, a 2×2 grid on small
+          // tablets, 4 across on wide screens. An explicit grid avoids the
+          // flex-wrap "3 + 1 stretched" row at in-between widths.
+          gridTemplateColumns: {
+            xs: "1fr",
+            sm: "repeat(2, 1fr)",
+            lg: "repeat(4, 1fr)",
+          },
+          gap: 2,
+          alignItems: "stretch",
+        }}
       >
         {health.indicators.map((indicator) => (
           <Card
             key={indicator.key}
             variant="outlined"
             sx={{
-              flex: 1,
-              minWidth: 220,
               borderLeft: `4px solid ${brand.tag[indicator.tone].fg}`,
             }}
           >
@@ -81,7 +89,7 @@ export default function EvidenceHealthSection({
             </CardContent>
           </Card>
         ))}
-      </Stack>
+      </Box>
 
       {health.roleCoverage.length > 0 ? (
         <Stack spacing={1}>
