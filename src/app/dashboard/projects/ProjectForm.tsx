@@ -30,13 +30,16 @@ export type ProjectFormInitial = {
 /**
  * Create or edit a project. A thin client form over the tested `saveProjectAction`
  * (the server re-validates). With `initial` it edits that project (a hidden
- * `project_id` switches the action to update) and returns to the project on save;
- * without it, it creates and resets for the next one.
+ * `project_id` switches the action to update) and returns to the project on save.
+ * Without it, it creates; `onCreated` lets a host (the New-project dialog) close and
+ * refresh on success, otherwise the form resets for the next one.
  */
 export default function ProjectForm({
   initial,
+  onCreated,
 }: {
   initial?: ProjectFormInitial;
+  onCreated?: () => void;
 }) {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
@@ -51,6 +54,8 @@ export default function ProjectForm({
       if (editing) {
         router.push(`/dashboard/projects/${result.projectId}`);
         router.refresh();
+      } else if (onCreated) {
+        onCreated();
       } else {
         formRef.current?.reset();
       }
