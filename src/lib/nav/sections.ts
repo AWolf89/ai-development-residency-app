@@ -21,8 +21,16 @@ export type NavSection = {
   owns: readonly string[];
 };
 
-/** The four primary sections, in sidebar order (ADR-0027). */
+// Sidebar order (ADR-0027, reordered 2026-11-30): Career Profile leads, since the
+// profile home (/dashboard) is where a signed-in user lands and the hub they return to.
+// Order is display-only — active-state resolution is longest-prefix, not position.
+/** The four primary sections, in sidebar order. */
 export const NAV_SECTIONS: readonly NavSection[] = [
+  {
+    label: "Career Profile",
+    href: "/dashboard",
+    owns: ["/dashboard", "/dashboard/target-roles", "/dashboard/gap-check"],
+  },
   {
     label: "Guided Flow",
     href: "/dashboard/flow",
@@ -38,11 +46,6 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       "/dashboard/files",
       "/dashboard/decision-records",
     ],
-  },
-  {
-    label: "Career Profile",
-    href: "/dashboard",
-    owns: ["/dashboard", "/dashboard/target-roles", "/dashboard/gap-check"],
   },
   {
     label: "Investigations",
