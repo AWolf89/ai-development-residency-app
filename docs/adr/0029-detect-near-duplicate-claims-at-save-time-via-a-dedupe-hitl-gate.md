@@ -1,0 +1,103 @@
+---
+status: proposed
+date: 2026-11-30
+decision-makers: Amanda Wolf
+---
+
+# 0029. Detect near-duplicate claims at save time via a dedupe HITL gate
+
+## Context and Problem Statement
+
+The Guided Flow second-pass audit (GF5, 27 Nov 2026) saved three overlapping claims for one
+capability with no dedupe: a propose-path record ("Designed idempotent payment-capture service
+with dedupe table") plus two interview recollections about the same service. The interview
+never recognised the propose record already existed, so one capability fragmented into three
+weak claims.
+
+Every save path already indexes its saved record into the per-user evidence corpus
+(`evidence_chunks`, via `indexDecisionRecordEvidence`), and `evidence_hybrid_search` already
+retrieves it under RLS. The signal needed to recognise a near-duplicate exists and is
+retrievable — but nothing reads it at save time, on either the interview
+([ADR-0013](0013-model-the-reasoning-interview-as-an-explicit-fsm.md)) or the propose
+([ADR-0022](0022-split-source-evidence-and-claim-with-a-computed-lifecycle.md) /
+auto-propose, MVP 2 Phase 2) path. Both are pure `reduce(state, event)` FSMs whose load-bearing
+property is HITL isolation — a write (`saving` / `persisting`) is reachable **only** from an
+explicit approval, and never shares a step with it ([ADR-0025](0025-propose-learning-moments-from-the-interview-via-a-second-hitl-gate.md)
+applied this a second time). Any dedupe step must obey the same rule and must never auto-merge.
+
+## Decision Drivers
+
+* Suggest, never auto-merge — the user decides (HITL), consistent with every other agent gate
+* Run the check on **both** writers, with one shared detector (no divergent logic)
+* Reuse existing retrieval — no new index, table, or vector infrastructure (anti-cargo-cult)
+* Preserve HITL isolation: a write still only follows an explicit user decision, in its own step
+* Stay additive: extend the proven FSMs with new states, do not rewrite them
+* Keep all detection logic pure and unit-tested (R3 Humble Object / DI)
+
+## Considered Options
+
+* **A — Shared pure matcher + a new isolated dedupe gate in each FSM** (mirrors ADR-0025)
+* **B — Auto-merge near-duplicates server-side** (no gate)
+* **C — Detect only in the interview path** (ignore the propose path)
+* **D — Post-hoc dedupe sweep** over saved claims instead of a save-time gate
+* **E — Full field-level merge** of the two narratives as the MVP action
+
+## Decision Outcome
+
+Chosen option: **A — a shared pure matcher plus a new isolated dedupe gate in each FSM**,
+because it stops fragmentation at the moment it is created, keeps the one detector honest across
+both paths, and re-uses the HITL-isolation proof the app already relies on rather than inventing
+a parallel mechanism.
+
+1. **Detection (pure, shared).** A new `src/lib/dedupe/` module exposes `candidateQuery(draft)`
+   and `pickNearDuplicates(draft, hits)`. The orchestrator retrieves with the existing
+   `retrieveEvidence` and feeds the hits in; the matcher keeps only hits backed by a saved record
+   (`source_kind = "decision_record"`) that clear a conservative cosine similarity threshold,
+   carrying the chunk id for the orchestrator to resolve to the backing `decision_record_id` via
+   `evidence_chunks` (the RPC returns source_kind + title, not the record id), excluding the
+   draft's own record on a resave, ranked and capped to the top few. Ungrounded candidates are
+   dropped — a dedupe suggestion that cannot point at an existing claim is meaningless, exactly
+   as reconciliation
+   ([ADR-0023](0023-reconcile-new-uploads-against-existing-evidence-and-store-co.md)) drops
+   ungrounded flags. No model call: this is retrieval + a deterministic predicate.
+
+2. **FSM gate (pure).** Between the approval and the write, each FSM gains `checking_duplicate`
+   → (`no_duplicates` → write) / (`duplicates_found` → `awaiting_dedupe_decision`). From the
+   gate, `save_new` goes to the existing write state and `link_existing` goes to a new `linking`
+   state. The invariant extends ADR-0013/0025: a write is reachable **only** from an explicit
+   user decision (`accept`/`approve` with no duplicate, or `save_new`/`link_existing`), never
+   sharing a step with the gate prompt — re-proven by a unit test in each machine.
+
+3. **Link, don't fork (the MVP action).** `link_existing` creates **no** new fragment:
+   - interview — the turn is stamped with the chosen existing `decision_record_id` (the field
+     already used for idempotency) and marked saved, so the recollection resolves onto the
+     existing claim;
+   - propose — the proposed record is not created; the new file passage is attached as evidence
+     (`evidence_links`) to the existing claim, so it gains a source.
+
+   Full field-level merge of two narratives (option E) is **deferred** to a follow-up — it is a
+   content rewrite with its own HITL and conflict questions, not needed to stop fragmentation.
+
+4. **No schema change.** Detection reuses `evidence_chunks`; linking reuses
+   `interview_turns.decision_record_id` and `evidence_links`. Any additive column found necessary
+   during test-planning is decided there, not pre-built.
+
+### Consequences
+
+* Good: one capability stays one claim; the fix lives where the data is written; one audited
+  detector; the HITL-isolation proof now covers the dedupe write too.
+* Good: reuses retrieval already paid for; no new infrastructure; both paths behave identically.
+* Bad / accepted: two FSMs change (additive states + re-proven invariant); a conservative
+  threshold will miss some looser duplicates at first (tunable via one named constant and the
+  eval set); "merge two narratives" still is not possible — only "link".
+* Neutral: a false positive costs the user one extra click ("Save as new"); the gate suggests,
+  never blocks.
+
+## Rules & specs touched
+
+* **R1** (multi-agent-architectural-rules) — HITL interruption gate + explicit FSM: the new gate
+  is a discriminated-union state with pure edges; writes stay isolated.
+* **R3** (agentic-runtime-defenses) — SOLID / Humble Object / DI: the matcher is a pure module
+  behind injected retrieval; TDD to 100% on the matcher.
+* **R2** — idempotency unchanged; `link_existing` reuses the existing idempotency field.
+* Companion design: [docs/design/claim-dedupe-on-save.md](../design/claim-dedupe-on-save.md).
