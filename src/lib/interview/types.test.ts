@@ -249,16 +249,19 @@ describe("interviewStateSchema", () => {
 });
 
 describe("enums", () => {
-  it("lists the twelve interview statuses", () => {
+  it("lists the fifteen interview statuses", () => {
     expect([...INTERVIEW_STATUSES].sort()).toEqual(
       [
         "asking",
         "awaiting_answer",
         "awaiting_confirmation",
+        "awaiting_dedupe_decision",
         "awaiting_learning_moment",
         "awaiting_timeline",
+        "checking_duplicate",
         "complete",
         "drafting_timeline",
+        "linking",
         "paraphrasing",
         "paused",
         "planning",

@@ -44,6 +44,7 @@ import type {
   InterviewState,
   LearningMomentDraft,
 } from "./types";
+import type { DuplicateCandidate } from "@/lib/dedupe/types";
 import type { Timeline, TimelineFile } from "./timeline";
 import type { InterviewSessionRow, InterviewTurnRow } from "./queries";
 
@@ -139,6 +140,15 @@ export type InterviewDeps = {
   ) => Promise<LearningMomentDraft | null>;
   /** The user's files for a project, used to draft the timeline (ADR-0021). */
   listProjectFiles: (projectId: string) => Promise<TimelineFile[]>;
+  /**
+   * Find existing claims that look like this draft (GF5, ADR-0029). Best-effort and OPTIONAL:
+   * when absent (or it returns none), the interview saves exactly as before — no dedupe gate.
+   * `excludeRecordId` drops the draft's own backing record on a resave.
+   */
+  findDuplicates?: (args: {
+    draft: CdmDraft;
+    excludeRecordId: string | null;
+  }) => Promise<DuplicateCandidate[]>;
   saveRecord: (args: {
     userId: string;
     draft: CdmDraft;
@@ -457,6 +467,43 @@ async function advance(
       } catch {
         state = reduce(state, { type: "llm_failed" });
       }
+      continue;
+    }
+    if (state.status === "checking_duplicate") {
+      // Dedupe check (GF5, ADR-0029). Best-effort: no detector wired, or a detection failure,
+      // means "no duplicates" — the save proceeds exactly as before. The write never happens
+      // here; this state only retrieves and routes.
+      let candidates: DuplicateCandidate[] = [];
+      if (deps.findDuplicates) {
+        try {
+          candidates = await deps.findDuplicates({
+            draft: state.draft,
+            excludeRecordId: null,
+          });
+        } catch (err) {
+          console.error("duplicate check failed for interview draft", err);
+          candidates = [];
+        }
+      }
+      state =
+        candidates.length > 0
+          ? reduce(state, { type: "duplicates_found", candidates })
+          : reduce(state, { type: "no_duplicates" });
+      continue;
+    }
+    if (state.status === "linking") {
+      // Link to an existing claim (GF5): stamp the turn with the chosen record id and create NO
+      // new record. Idempotent (CLAUDE.md rule 7): skip if the turn already carries a record id.
+      const existing = ctx.currentTurnId
+        ? await deps.repo.getTurn(ctx.currentTurnId)
+        : null;
+      if (ctx.currentTurnId && !existing?.decision_record_id) {
+        await deps.repo.updateTurn(ctx.currentTurnId, {
+          decision_record_id: state.recordId,
+          status: "saved",
+        });
+      }
+      state = reduce(state, { type: "saved" });
       continue;
     }
     if (state.status === "saving") {

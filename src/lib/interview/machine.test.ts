@@ -79,6 +79,16 @@ const toConfirmationWithLM: InterviewEvent[] = [
   { type: "paraphrase_ready", draft: DRAFT, learningMoment: LM_DRAFT },
 ];
 
+// The near-duplicates the orchestrator would surface (GF5, ADR-0029): resolved to record ids.
+const CANDIDATES = [
+  { recordId: "rec-9", title: "Idempotent payment capture", similarity: 0.9, score: 0.5 },
+];
+// accept now runs the dedupe check first; with no near-duplicate it falls through to saving.
+const acceptNoDup: InterviewEvent[] = [
+  { type: "accept" },
+  { type: "no_duplicates" },
+];
+
 describe("createInterview", () => {
   it("starts in planning with zeroed counters and the default budget", () => {
     const s = createInterview();
@@ -218,20 +228,115 @@ describe("happy-path transitions", () => {
     }
   });
 
-  it("awaiting_confirmation --accept--> saving (the ONLY way in)", () => {
+  it("awaiting_confirmation --accept--> checking_duplicate (dedupe check first, no write)", () => {
     const s = drive([...toConfirmation, { type: "accept" }]);
+    expect(s.status).toBe("checking_duplicate");
+  });
+
+  it("checking_duplicate --no_duplicates--> saving", () => {
+    const s = drive([...toConfirmation, ...acceptNoDup]);
     expect(s.status).toBe("saving");
+    if (s.status === "saving") expect(s.draft).toEqual(DRAFT);
   });
 
   it("saving --saved--> asking (next question) when budget remains", () => {
-    const s = drive(
-      [...toConfirmation, { type: "accept" }, { type: "saved" }],
-      {
-        questionBudget: 6,
-      }
-    );
+    const s = drive([...toConfirmation, ...acceptNoDup, { type: "saved" }], {
+      questionBudget: 6,
+    });
     expect(s.status).toBe("asking");
     expect(s.askedCount).toBe(1);
+  });
+});
+
+describe("dedupe gate (GF5, ADR-0029)", () => {
+  it("checking_duplicate --duplicates_found--> awaiting_dedupe_decision carrying candidates", () => {
+    const s = drive([
+      ...toConfirmation,
+      { type: "accept" },
+      { type: "duplicates_found", candidates: CANDIDATES },
+    ]);
+    expect(s.status).toBe("awaiting_dedupe_decision");
+    if (s.status === "awaiting_dedupe_decision") {
+      expect(s.candidates).toEqual(CANDIDATES);
+      expect(s.draft).toEqual(DRAFT);
+    }
+  });
+
+  it("awaiting_dedupe_decision --save_new--> saving (create a new record)", () => {
+    const s = drive([
+      ...toConfirmation,
+      { type: "accept" },
+      { type: "duplicates_found", candidates: CANDIDATES },
+      { type: "save_new" },
+    ]);
+    expect(s.status).toBe("saving");
+    if (s.status === "saving") expect(s.draft).toEqual(DRAFT);
+  });
+
+  it("awaiting_dedupe_decision --link_existing--> linking carrying the record id", () => {
+    const s = drive([
+      ...toConfirmation,
+      { type: "accept" },
+      { type: "duplicates_found", candidates: CANDIDATES },
+      { type: "link_existing", recordId: "rec-9" },
+    ]);
+    expect(s.status).toBe("linking");
+    if (s.status === "linking") expect(s.recordId).toBe("rec-9");
+  });
+
+  it("awaiting_dedupe_decision --reject--> asking (cancel, nothing saved)", () => {
+    const s = drive(
+      [
+        ...toConfirmation,
+        { type: "accept" },
+        { type: "duplicates_found", candidates: CANDIDATES },
+        { type: "reject" },
+      ],
+      { questionBudget: 6 }
+    );
+    expect(s.status).toBe("asking");
+  });
+
+  it("linking --saved--> asking when no learning moment was detected", () => {
+    const s = drive(
+      [
+        ...toConfirmation,
+        { type: "accept" },
+        { type: "duplicates_found", candidates: CANDIDATES },
+        { type: "link_existing", recordId: "rec-9" },
+        { type: "saved" },
+      ],
+      { questionBudget: 6 }
+    );
+    expect(s.status).toBe("asking");
+  });
+
+  it("linking --saved--> awaiting_learning_moment when a moment rode along", () => {
+    const s = drive(
+      [
+        ...toConfirmationWithLM,
+        { type: "accept" },
+        { type: "duplicates_found", candidates: CANDIDATES },
+        { type: "link_existing", recordId: "rec-9" },
+        { type: "saved" },
+      ],
+      { questionBudget: 6 }
+    );
+    expect(s.status).toBe("awaiting_learning_moment");
+    if (s.status === "awaiting_learning_moment") {
+      expect(s.learningMoment).toEqual(LM_DRAFT);
+    }
+  });
+
+  it("linking carries the learning moment but not a new draft (no new record)", () => {
+    const s = drive([
+      ...toConfirmationWithLM,
+      { type: "accept" },
+      { type: "duplicates_found", candidates: CANDIDATES },
+      { type: "link_existing", recordId: "rec-9" },
+    ]);
+    expect(s.status).toBe("linking");
+    if (s.status === "linking") expect(s.learningMoment).toEqual(LM_DRAFT);
   });
 });
 
@@ -260,7 +365,8 @@ describe("learning-moment gate (ADR-0025)", () => {
     if (confirming.status === "awaiting_confirmation") {
       expect(confirming.learningMoment).toEqual(LM_DRAFT);
     }
-    const saving = reduce(confirming, { type: "accept" });
+    const checking = reduce(confirming, { type: "accept" });
+    const saving = reduce(checking, { type: "no_duplicates" });
     expect(saving.status).toBe("saving");
     if (saving.status === "saving") {
       expect(saving.learningMoment).toEqual(LM_DRAFT);
@@ -269,7 +375,7 @@ describe("learning-moment gate (ADR-0025)", () => {
 
   it("saving --saved--> awaiting_learning_moment when a moment was detected", () => {
     const s = drive(
-      [...toConfirmationWithLM, { type: "accept" }, { type: "saved" }],
+      [...toConfirmationWithLM, ...acceptNoDup, { type: "saved" }],
       {
         questionBudget: 6,
       }
@@ -281,23 +387,15 @@ describe("learning-moment gate (ADR-0025)", () => {
   });
 
   it("saving --saved--> asking (skips the gate) when NO moment was detected (AC4)", () => {
-    const s = drive(
-      [...toConfirmation, { type: "accept" }, { type: "saved" }],
-      {
-        questionBudget: 6,
-      }
-    );
+    const s = drive([...toConfirmation, ...acceptNoDup, { type: "saved" }], {
+      questionBudget: 6,
+    });
     expect(s.status).toBe("asking");
   });
 
   it("awaiting_learning_moment --accept--> saving_learning_moment (the ONLY way in)", () => {
     const s = drive(
-      [
-        ...toConfirmationWithLM,
-        { type: "accept" },
-        { type: "saved" },
-        { type: "accept" },
-      ],
+      [...toConfirmationWithLM, ...acceptNoDup, { type: "saved" }, { type: "accept" }],
       { questionBudget: 6 }
     );
     expect(s.status).toBe("saving_learning_moment");
@@ -308,12 +406,7 @@ describe("learning-moment gate (ADR-0025)", () => {
 
   it("awaiting_learning_moment --reject--> asking, nothing saved", () => {
     const s = drive(
-      [
-        ...toConfirmationWithLM,
-        { type: "accept" },
-        { type: "saved" },
-        { type: "reject" },
-      ],
+      [...toConfirmationWithLM, ...acceptNoDup, { type: "saved" }, { type: "reject" }],
       { questionBudget: 6 }
     );
     expect(s.status).toBe("asking");
@@ -322,7 +415,7 @@ describe("learning-moment gate (ADR-0025)", () => {
   it("awaiting_learning_moment --pause--> paused (reason: user)", () => {
     const s = drive([
       ...toConfirmationWithLM,
-      { type: "accept" },
+      ...acceptNoDup,
       { type: "saved" },
       { type: "pause" },
     ]);
@@ -334,7 +427,7 @@ describe("learning-moment gate (ADR-0025)", () => {
     const s = drive(
       [
         ...toConfirmationWithLM,
-        { type: "accept" },
+        ...acceptNoDup,
         { type: "saved" },
         { type: "accept" },
         { type: "saved" },
@@ -393,22 +486,16 @@ describe("budget cap (hard loop bound)", () => {
   });
 
   it("ends at complete after the saved question reaches the budget", () => {
-    const s = drive(
-      [...toConfirmation, { type: "accept" }, { type: "saved" }],
-      {
-        questionBudget: 1,
-      }
-    );
+    const s = drive([...toConfirmation, ...acceptNoDup, { type: "saved" }], {
+      questionBudget: 1,
+    });
     expect(s.status).toBe("complete");
   });
 
   it("one below the budget continues to asking", () => {
-    const s = drive(
-      [...toConfirmation, { type: "accept" }, { type: "saved" }],
-      {
-        questionBudget: 2,
-      }
-    );
+    const s = drive([...toConfirmation, ...acceptNoDup, { type: "saved" }], {
+      questionBudget: 2,
+    });
     expect(s.status).toBe("asking");
   });
 
@@ -499,10 +586,9 @@ describe("invalid events are ignored (no throw, state unchanged)", () => {
   });
 
   it("complete is terminal — every event leaves it unchanged", () => {
-    const complete = drive(
-      [...toConfirmation, { type: "accept" }, { type: "saved" }],
-      { questionBudget: 1 }
-    );
+    const complete = drive([...toConfirmation, ...acceptNoDup, { type: "saved" }], {
+      questionBudget: 1,
+    });
     expect(complete.status).toBe("complete");
     const events: InterviewEvent[] = [
       { type: "plan_ready" },
@@ -527,25 +613,34 @@ describe("HITL isolation invariant (R1 §3.4)", () => {
     awaiting_answer: drive(toAwaitingAnswer),
     paraphrasing: drive(toParaphrasing),
     awaiting_confirmation: drive(toConfirmation),
-    saving: drive([...toConfirmation, { type: "accept" }]),
+    checking_duplicate: drive([...toConfirmation, { type: "accept" }]),
+    awaiting_dedupe_decision: drive([
+      ...toConfirmation,
+      { type: "accept" },
+      { type: "duplicates_found", candidates: CANDIDATES },
+    ]),
+    saving: drive([...toConfirmation, ...acceptNoDup]),
+    linking: drive([
+      ...toConfirmation,
+      { type: "accept" },
+      { type: "duplicates_found", candidates: CANDIDATES },
+      { type: "link_existing", recordId: "rec-9" },
+    ]),
     awaiting_learning_moment: drive([
       ...toConfirmationWithLM,
-      { type: "accept" },
+      ...acceptNoDup,
       { type: "saved" },
     ]),
     saving_learning_moment: drive([
       ...toConfirmationWithLM,
-      { type: "accept" },
+      ...acceptNoDup,
       { type: "saved" },
       { type: "accept" },
     ]),
     paused: drive([...toAwaitingAnswer, { type: "pause" }]),
-    complete: drive(
-      [...toConfirmation, { type: "accept" }, { type: "saved" }],
-      {
-        questionBudget: 1,
-      }
-    ),
+    complete: drive([...toConfirmation, ...acceptNoDup, { type: "saved" }], {
+      questionBudget: 1,
+    }),
   };
 
   const allEvents: InterviewEvent[] = [
@@ -562,11 +657,15 @@ describe("HITL isolation invariant (R1 §3.4)", () => {
     { type: "accept" },
     { type: "edit" },
     { type: "reject" },
+    { type: "no_duplicates" },
+    { type: "duplicates_found", candidates: CANDIDATES },
+    { type: "save_new" },
+    { type: "link_existing", recordId: "rec-9" },
     { type: "saved" },
     { type: "resume" },
   ];
 
-  it("saving is reachable ONLY from awaiting_confirmation on accept", () => {
+  it("saving is reachable ONLY from a user decision with no side effect in the prompt (GF5)", () => {
     for (const [status, state] of Object.entries(states)) {
       for (const event of allEvents) {
         const next = reduce(state, event);
@@ -575,6 +674,37 @@ describe("HITL isolation invariant (R1 §3.4)", () => {
         const enteredSaving =
           next.status === "saving" && state.status !== "saving";
         if (enteredSaving) {
+          // Either no near-duplicate (auto-continue of accept) or an explicit "save new".
+          const allowed =
+            (status === "checking_duplicate" && event.type === "no_duplicates") ||
+            (status === "awaiting_dedupe_decision" && event.type === "save_new");
+          expect(allowed).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("linking is reachable ONLY from awaiting_dedupe_decision on link_existing (GF5)", () => {
+    for (const [status, state] of Object.entries(states)) {
+      for (const event of allEvents) {
+        const next = reduce(state, event);
+        const entered = next.status === "linking" && state.status !== "linking";
+        if (entered) {
+          expect(status).toBe("awaiting_dedupe_decision");
+          expect(event.type).toBe("link_existing");
+        }
+      }
+    }
+  });
+
+  it("checking_duplicate (the write-free check) is reachable ONLY from awaiting_confirmation on accept", () => {
+    for (const [status, state] of Object.entries(states)) {
+      for (const event of allEvents) {
+        const next = reduce(state, event);
+        const entered =
+          next.status === "checking_duplicate" &&
+          state.status !== "checking_duplicate";
+        if (entered) {
           expect(status).toBe("awaiting_confirmation");
           expect(event.type).toBe("accept");
         }

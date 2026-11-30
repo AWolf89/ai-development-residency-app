@@ -8,6 +8,7 @@
 import { z } from "zod";
 import { timelineSchema } from "./timeline";
 import { learningMomentKindSchema } from "@/lib/learning-moments/types";
+import { duplicateCandidateSchema } from "@/lib/dedupe/types";
 
 /** A retrieved source the question was grounded in (shape matches rag `Citation`). */
 export const groundingCitationSchema = z.object({
@@ -157,11 +158,41 @@ export const interviewStateSchema = z.discriminatedUnion("status", [
     learningMoment: learningMomentDraftSchema.nullable(),
     ...counters,
   }),
+  // The dedupe gate (GF5, ADR-0029). `accept` from awaiting_confirmation now enters
+  // `checking_duplicate` (retrieval, no write) instead of `saving` directly. If a near-duplicate
+  // of this draft already exists, the machine pauses at `awaiting_dedupe_decision`; otherwise it
+  // falls straight through to `saving` (unchanged save path).
+  z.object({
+    status: z.literal("checking_duplicate"),
+    question: groundedQuestionSchema,
+    answer: z.string(),
+    draft: cdmDraftSchema,
+    learningMoment: learningMomentDraftSchema.nullable(),
+    ...counters,
+  }),
+  z.object({
+    status: z.literal("awaiting_dedupe_decision"),
+    question: groundedQuestionSchema,
+    answer: z.string(),
+    draft: cdmDraftSchema,
+    learningMoment: learningMomentDraftSchema.nullable(),
+    // The existing claims this draft looks like; the user picks save-new vs link-to-existing.
+    candidates: z.array(duplicateCandidateSchema).min(1),
+    ...counters,
+  }),
   z.object({
     status: z.literal("saving"),
     question: groundedQuestionSchema,
     answer: z.string(),
     draft: cdmDraftSchema,
+    learningMoment: learningMomentDraftSchema.nullable(),
+    ...counters,
+  }),
+  // Linking to an existing claim (GF5): no new record is created; the turn is stamped with the
+  // chosen record id. Reached ONLY from awaiting_dedupe_decision on link_existing.
+  z.object({
+    status: z.literal("linking"),
+    recordId: z.string().min(1),
     learningMoment: learningMomentDraftSchema.nullable(),
     ...counters,
   }),
@@ -195,7 +226,10 @@ export const INTERVIEW_STATUSES = [
   "awaiting_answer",
   "paraphrasing",
   "awaiting_confirmation",
+  "checking_duplicate",
+  "awaiting_dedupe_decision",
   "saving",
+  "linking",
   "awaiting_learning_moment",
   "saving_learning_moment",
   "paused",
@@ -228,6 +262,14 @@ export const interviewEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("accept") }),
   z.object({ type: z.literal("edit") }),
   z.object({ type: z.literal("reject") }),
+  // Dedupe gate (GF5, ADR-0029): the orchestrator's check result, then the user's choice.
+  z.object({ type: z.literal("no_duplicates") }),
+  z.object({
+    type: z.literal("duplicates_found"),
+    candidates: z.array(duplicateCandidateSchema).min(1),
+  }),
+  z.object({ type: z.literal("save_new") }),
+  z.object({ type: z.literal("link_existing"), recordId: z.string().min(1) }),
   z.object({ type: z.literal("saved") }),
   z.object({ type: z.literal("resume") }),
 ]);

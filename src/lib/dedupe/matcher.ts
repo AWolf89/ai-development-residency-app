@@ -9,8 +9,8 @@ import type { Hit } from "@/lib/rag/types";
 import {
   MAX_DUPLICATE_CANDIDATES,
   NEAR_DUPLICATE_SIMILARITY,
+  type CandidateChunk,
   type DedupeDraft,
-  type DuplicateCandidate,
 } from "./types";
 
 /**
@@ -34,7 +34,7 @@ export function candidateQuery(draft: DedupeDraft): string {
 export function pickNearDuplicates(
   hits: Hit[],
   opts?: { threshold?: number; max?: number }
-): DuplicateCandidate[] {
+): CandidateChunk[] {
   const threshold = opts?.threshold ?? NEAR_DUPLICATE_SIMILARITY;
   const max = opts?.max ?? MAX_DUPLICATE_CANDIDATES;
   return hits

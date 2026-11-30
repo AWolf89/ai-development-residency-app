@@ -1,8 +1,10 @@
 /**
- * Shared types for near-duplicate claim detection (GF5, ADR-0029). Pure data shapes, free of
- * Supabase and React, so the matcher is unit-tested with plain inputs (Humble Object /
- * Dependency Inversion, CLAUDE.md §3). See docs/design/claim-dedupe-on-save.md.
+ * Shared types for near-duplicate claim detection (GF5, ADR-0029). Pure data shapes, with Zod as
+ * the single source of truth for the candidate (it rides on the FSM states and is rehydrated), so
+ * the matcher is unit-tested with plain inputs (Humble Object / Dependency Inversion, CLAUDE.md
+ * §3). See docs/design/claim-dedupe-on-save.md.
  */
+import { z } from "zod";
 
 /**
  * The minimal draft shape the matcher reads, mapped from a `CdmDraft` (interview) or a
@@ -16,17 +18,31 @@ export type DedupeDraft = {
 };
 
 /**
- * A near-duplicate of a draft: an existing evidence chunk backed by a saved decision record.
- * `chunkId` is the `evidence_chunks` row id — the orchestrator resolves it to the backing
- * `decision_record_id` (the search RPC returns source_kind + title, not the record id) and
- * drops the draft's own record on a resave. `title` is shown in the gate; `score` ranks.
+ * A near-duplicate match at the *chunk* level — the pure matcher's output. `chunkId` is the
+ * `evidence_chunks` row id (the search RPC returns source_kind + title, not the record id); the
+ * orchestrator resolves it to the backing `decision_record_id`. `title` is the existing claim's
+ * title; `score` ranks. Not persisted — it is resolved into a `DuplicateCandidate` immediately.
  */
-export type DuplicateCandidate = {
+export type CandidateChunk = {
   chunkId: string;
   title: string;
   similarity: number;
   score: number;
 };
+
+/**
+ * A resolved near-duplicate the user chooses between in the dedupe gate: the existing claim's
+ * backing `recordId` (what "link to existing" attaches to) plus its `title`. Zod is the source of
+ * truth because this rides on the FSM state. The orchestrator produces it from a `CandidateChunk`
+ * by resolving the chunk to its record and dropping the draft's own record on a resave.
+ */
+export const duplicateCandidateSchema = z.object({
+  recordId: z.string().min(1),
+  title: z.string(),
+  similarity: z.number(),
+  score: z.number(),
+});
+export type DuplicateCandidate = z.infer<typeof duplicateCandidateSchema>;
 
 /**
  * Cosine-similarity bar for treating a retrieved evidence hit as a near-duplicate of a draft.

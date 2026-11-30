@@ -4,8 +4,10 @@
  * writes, then feeds each result back here as the next event. All the Week-6 safety
  * properties live in this one module so they are auditable and unit-tested to 100%:
  *
- *   - HITL isolation (R1 §3.4): `saving` is reachable ONLY from `awaiting_confirmation` on
- *     `accept`, so a paraphrase and a save can never share a step.
+ *   - HITL isolation (R1 §3.4, extended for GF5/ADR-0029): a write is reachable ONLY from an
+ *     explicit user decision and never shares a step with a prompt. `accept` enters the
+ *     write-free `checking_duplicate`; `saving` is reached only on `no_duplicates` or a
+ *     `save_new` decision, and `linking` only on a `link_existing` decision.
  *   - Loop bound (R1 §3.5): the `budget_reached` guard ends the loop at `complete`; the
  *     budget is clamped to a hard cap so no configuration can exceed it.
  *   - Circuit breaker (R1 §3.5): consecutive `llm_failed` events trip the loop to `paused`
@@ -180,10 +182,12 @@ export function reduce(
       return state;
 
     case "awaiting_confirmation":
-      // HITL gate: accept is the ONLY edge into `saving`.
+      // HITL gate: accept runs the dedupe check FIRST (GF5, ADR-0029) — it is the only edge
+      // into `checking_duplicate`, which performs no write. The save still never shares a step
+      // with this prompt.
       if (event.type === "accept") {
         return {
-          status: "saving",
+          status: "checking_duplicate",
           question: state.question,
           answer: state.answer,
           draft: state.draft,
@@ -196,6 +200,71 @@ export function reduce(
       if (event.type === "edit")
         return { status: "awaiting_answer", question: state.question, ...c };
       if (event.type === "reject") return continueOrComplete(c);
+      return state;
+
+    case "checking_duplicate":
+      // The orchestrator retrieved the user's own evidence and matched it against the draft.
+      // No near-duplicate ⇒ save as before. A near-duplicate ⇒ pause for the user's decision.
+      if (event.type === "no_duplicates") {
+        return {
+          status: "saving",
+          question: state.question,
+          answer: state.answer,
+          draft: state.draft,
+          learningMoment: state.learningMoment,
+          ...c,
+        };
+      }
+      if (event.type === "duplicates_found") {
+        return {
+          status: "awaiting_dedupe_decision",
+          question: state.question,
+          answer: state.answer,
+          draft: state.draft,
+          learningMoment: state.learningMoment,
+          candidates: event.candidates,
+          ...c,
+        };
+      }
+      return state;
+
+    case "awaiting_dedupe_decision":
+      // The second HITL decision (GF5): save a new record, or link to an existing claim. Each is
+      // the ONLY edge into its write state; neither shares a step with this prompt.
+      if (event.type === "save_new") {
+        return {
+          status: "saving",
+          question: state.question,
+          answer: state.answer,
+          draft: state.draft,
+          learningMoment: state.learningMoment,
+          ...c,
+        };
+      }
+      if (event.type === "link_existing") {
+        return {
+          status: "linking",
+          recordId: event.recordId,
+          learningMoment: state.learningMoment,
+          ...c,
+        };
+      }
+      // Cancel the save entirely (nothing written); drops the draft + any learning moment.
+      if (event.type === "reject") return continueOrComplete(c);
+      return state;
+
+    case "linking":
+      // The turn was stamped with the existing record's id (no new record). Then offer the
+      // detected learning moment through the second gate (ADR-0025), mirroring `saving`.
+      if (event.type === "saved") {
+        return state.learningMoment
+          ? {
+              status: "awaiting_learning_moment",
+              learningMoment: state.learningMoment,
+              ...c,
+            }
+          : continueOrComplete(c);
+      }
       return state;
 
     case "saving":
