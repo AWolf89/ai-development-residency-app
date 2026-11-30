@@ -6,11 +6,13 @@ import { createClient } from "@/lib/supabase/server";
 import { saveTargetRole } from "./save";
 import {
   createSupabaseTargetRoleRepository,
+  createSupabaseOverviewRepository,
   searchRoleTitles,
   getOccupationAttributes,
   getFrameworkRoleSkills,
   getSpecializationRequirements,
 } from "./repository";
+import { confirmJobFunction } from "./overview";
 import {
   buildRequirementsFromOccupation,
   type OccupationSuggestion,
@@ -121,6 +123,35 @@ export async function deleteTargetRoleAction(
 
   revalidatePath("/dashboard");
   return { notice: "Deleted." };
+}
+
+/**
+ * Thin Server Action: persist a user-confirmed framework job-function link on a
+ * role (the HITL accept from the overview's "closest match?" prompt, ADR-0028).
+ * RLS scopes the write to the owner; the tested `confirmJobFunction` does the work.
+ */
+export async function confirmJobFunctionAction(
+  roleId: string,
+  code: string
+): Promise<TargetRoleState> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const repo = createSupabaseOverviewRepository(supabase);
+  try {
+    await confirmJobFunction(repo, roleId, code);
+  } catch {
+    return { error: "Could not confirm the match. Please try again." };
+  }
+
+  revalidatePath(`/dashboard/target-roles/${roleId}`);
+  return { notice: "Linked." };
 }
 
 /**
