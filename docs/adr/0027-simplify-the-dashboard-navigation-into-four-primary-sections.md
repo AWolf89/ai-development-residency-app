@@ -148,3 +148,10 @@ Relates to [ADR-0024](0024-present-gap-verdicts-in-four-categories-and-route-unv
 Target-Roles merge get their own ADR when that card is built. Revisit if a fifth
 primary section is ever proposed — that is the signal the four-way grouping no longer
 holds and should be rethought rather than extended.
+
+**Update (2026-11-30):** the sidebar display order was changed to lead with **Career
+Profile** (Career Profile · Guided Flow · Evidence Library · Investigations), since the
+profile home (`/dashboard`) is the signed-in landing page and the hub users return to.
+This is a display-only reorder of the same four sections — the decision above (four
+sections, tabs, preserved routes, one-dataset-one-destination) is unchanged, and
+active-state resolution remains longest-prefix, not position-based.

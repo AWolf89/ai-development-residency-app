@@ -4,9 +4,9 @@ import { NAV_SECTIONS, resolveActiveSection } from "./sections";
 describe("NAV_SECTIONS — four-section IA (ADR-0027)", () => {
   it("has exactly four primary sections, in order", () => {
     expect(NAV_SECTIONS.map((s) => s.label)).toEqual([
+      "Career Profile",
       "Guided Flow",
       "Evidence Library",
-      "Career Profile",
       "Investigations",
     ]);
   });
