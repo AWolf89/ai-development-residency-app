@@ -37,16 +37,14 @@ wrong role?**
 
 ## Considered Options
 
-* Stored code → exact title/alias → **confirm-gated fuzzy suggestion** → fall back
+* Stored code → exact title/alias → confirm-gated fuzzy suggestion → fall back
 * Stored code → exact title/alias only → fall back (no fuzzy at all)
-* Stored code → **auto-apply** the best fuzzy match (no confirmation)
+* Stored code → auto-apply the best fuzzy match (no confirmation)
 * Backfill `source_occupation_code` for every role up front via a migration/script
 
 ## Decision Outcome
 
-Chosen option: **"Stored code → exact title/alias → confirm-gated fuzzy suggestion →
-fall back"**, because it covers the common paste-path role (whose title names a real
-job-function) while never attaching a guessed role without the user's say-so.
+Chosen option: "Stored code → exact title/alias → confirm-gated fuzzy suggestion → fall back", because it covers the common paste-path role (whose title names a real job-function) while never attaching a guessed role without the user's say-so.
 
 A pure resolver (`src/lib/target-roles/overview.ts`) returns one of three outcomes:
 
