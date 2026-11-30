@@ -213,7 +213,7 @@ export default async function GapCheckPage({
           subtitle="Each requirement from the job description, compared with your confirmed evidence."
           action={
             <Button
-              href={`/dashboard/target-roles/${selected.id}`}
+              href={`/dashboard/target-roles/${selected.id}/edit`}
               variant="outlined"
             >
               Change job description
@@ -228,8 +228,8 @@ export default async function GapCheckPage({
         {requirements.length === 0 ? (
           <Typography variant="body2" color="text.secondary">
             This role has no requirements yet. Add some on the{" "}
-            <Link href={`/dashboard/target-roles/${selected.id}`}>
-              role page
+            <Link href={`/dashboard/target-roles/${selected.id}/edit`}>
+              role edit page
             </Link>{" "}
             to run a gap check.
           </Typography>
