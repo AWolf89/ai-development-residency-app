@@ -416,15 +416,31 @@ describe("buildFrameworkOverview", () => {
 });
 
 describe("confirmJobFunction", () => {
-  it("persists the chosen link and is idempotent on repeat (HITL accept)", async () => {
+  it("persists the link when the code names a real job-function, idempotently (HITL accept)", async () => {
+    const repo = new FakeOverviewRepository({
+      jobFunctions: JOB_FUNCTIONS,
+      payloads: { "product-manager": {} },
+      rows: {},
+    });
+    expect(await confirmJobFunction(repo, "role-1", "product-manager")).toBe(
+      true
+    );
+    expect(await confirmJobFunction(repo, "role-1", "product-manager")).toBe(
+      true
+    );
+    expect(repo.persisted.get("role-1")).toBe("product-manager");
+    expect(repo.persisted.size).toBe(1);
+  });
+
+  it("does not persist an unrecognised code and reports failure (F1 hardening)", async () => {
     const repo = new FakeOverviewRepository({
       jobFunctions: JOB_FUNCTIONS,
       payloads: {},
       rows: {},
     });
-    await confirmJobFunction(repo, "role-1", "product-manager");
-    await confirmJobFunction(repo, "role-1", "product-manager");
-    expect(repo.persisted.get("role-1")).toBe("product-manager");
-    expect(repo.persisted.size).toBe(1);
+    expect(await confirmJobFunction(repo, "role-1", "not-a-real-slug")).toBe(
+      false
+    );
+    expect(repo.persisted.size).toBe(0);
   });
 });

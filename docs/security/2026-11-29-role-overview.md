@@ -11,7 +11,7 @@ Tools: npm audit (prod + dev), manual review (OWASP Top 10, access control, inje
 | Critical | 0 | 0 | 0 |
 | High | 0 | 0 | 0 |
 | Medium | 0 | 0 | 0 |
-| Low | 1 | 0 | 0 |
+| Low | 0 | 1 | 0 |
 
 No Critical or High findings — the release gate is not blocked.
 
@@ -19,12 +19,12 @@ No Critical or High findings — the release gate is not blocked.
 
 ### F1: The confirm action stores the client-supplied job-function code without validating it
 - Severity: Low
-- Status: Open
-- Location: `src/lib/target-roles/actions.ts` (`confirmJobFunctionAction`) → `src/lib/target-roles/repository.ts` (`persistJobFunctionCode`)
+- Status: Fixed
+- Location: `src/lib/target-roles/actions.ts` (`confirmJobFunctionAction`) → `src/lib/target-roles/overview.ts` (`confirmJobFunction`) → `src/lib/target-roles/repository.ts` (`persistJobFunctionCode`)
 - Risk: When a user confirms a "closest match", the browser sends the suggestion's slug (`code`) and it is written to that user's `target_roles.source_occupation_code` as-is. The server never checks the value is a real framework job-function slug, nor bounds its length. A user could send an arbitrary or oversized string for their own role.
 - How an attacker could use it: Only against their own account. The write is scoped by the `target_roles` UPDATE RLS policy (`auth.uid() = user_id`, confirmed in `supabase/migrations/20261107202126_create_initial_schema.sql:139`), so it cannot touch another user's role — passing someone else's role id updates zero rows. The stored value is later used only in a parameterised equality lookup (`getJobFunctionPayload`), so there is no injection and no path traversal; an unrecognised code simply makes the next overview fall back to saved requirements. The realistic impact is a user mislabelling or bloating their own row.
 - Analogy: Like letting someone write anything they like on the label of their own locker — it can't open anyone else's locker, and if the label is nonsense the system just ignores it.
-- Fix: (proposed — needs your OK, as it changes behaviour) in `confirmJobFunctionAction`, re-resolve server-side and persist the code **only** if it matches a real job-function (e.g. look it up via `getJobFunctions`/`getJobFunctionPayload` before `persistJobFunctionCode`), rejecting anything else with the existing friendly error. This also naturally caps length. Not auto-fixed because rejecting previously-accepted input is a behaviour change.
+- Fix: Applied. `confirmJobFunction` now calls `getJobFunctionPayload(code)` first and persists **only** when the code names a real framework job-function, returning `false` otherwise; `confirmJobFunctionAction` maps `false` to a friendly "could not be matched" error and writes nothing. Validating against real slugs also caps length. Covered by `overview.test.ts` ("does not persist an unrecognised code and reports failure"); 928 tests pass, `overview.ts` at 100% coverage.
 
 ## Observations (outside this task - not changed)
 - **Dependency scan:** `npm audit --omit=dev` reports **0 vulnerabilities** in shipped/production dependencies. The full `npm audit` lists dev-only advisories (build/test tooling) that are pre-existing and never reach the deployed app; this change added no dependencies. Worth a separate `npm audit fix` pass, but not introduced here and not shipped.

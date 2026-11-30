@@ -322,12 +322,20 @@ export async function buildFrameworkOverview(
 
 /**
  * Persist a user-confirmed job-function link on a role (the HITL accept side
- * effect). Naturally idempotent: re-confirming the same link is a no-op overwrite.
+ * effect). Validates server-side that `code` names a real framework job-function
+ * before writing (ADR-0028 / security F1) — the client-supplied value is never
+ * trusted. Returns false without writing when the code is unrecognised. Naturally
+ * idempotent: re-confirming the same link is a no-op overwrite.
  */
 export async function confirmJobFunction(
   repo: OverviewRepository,
   roleId: string,
   code: string
-): Promise<void> {
+): Promise<boolean> {
+  const payload = await repo.getJobFunctionPayload(code);
+  if (!payload) {
+    return false;
+  }
   await repo.persistJobFunctionCode(roleId, code);
+  return true;
 }

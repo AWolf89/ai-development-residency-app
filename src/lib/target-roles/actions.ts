@@ -144,10 +144,15 @@ export async function confirmJobFunctionAction(
   }
 
   const repo = createSupabaseOverviewRepository(supabase);
+  let linked: boolean;
   try {
-    await confirmJobFunction(repo, roleId, code);
+    linked = await confirmJobFunction(repo, roleId, code);
   } catch {
     return { error: "Could not confirm the match. Please try again." };
+  }
+
+  if (!linked) {
+    return { error: "That role could not be matched to the framework." };
   }
 
   revalidatePath(`/dashboard/target-roles/${roleId}`);
