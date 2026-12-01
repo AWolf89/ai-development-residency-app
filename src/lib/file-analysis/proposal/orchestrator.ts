@@ -18,6 +18,7 @@ import type {
   ProposedProject,
   ProposedRecord,
 } from "./types";
+import type { ProposalLink } from "./persist";
 
 // The Auto-propose orchestrator (Humble Object, MVP 2 Phase 2). It performs the IO around the
 // pure pieces: resolve a file's text, run ONE grounded proposal pass through the model gateway
@@ -76,6 +77,7 @@ export async function approveProposal(params: {
   fileId: string;
   project: ProposedProject | null;
   records: ProposedRecord[];
+  links?: ProposalLink[];
 }): Promise<ProposalResult> {
   const supabase = await createClient();
   const userId = await currentUserId(supabase);
@@ -90,12 +92,24 @@ export async function approveProposal(params: {
       // GF4: make each saved record searchable, mirroring the manual-form and interview saves,
       // so new evidence reaches the Gap Check / Investigation requirement↔claim matching.
       indexEvidence: (args) => indexDecisionRecordEvidence(args),
+      // GF5: attach a duplicate's file passage to an existing record (adds an evidence_link under
+      // RLS; the insert's own policy checks the record belongs to the caller).
+      linkEvidence: async ({ decisionRecordId, fileId, location }) => {
+        const { error } = await supabase.from("evidence_links").insert({
+          user_id: userId,
+          decision_record_id: decisionRecordId,
+          file_id: fileId,
+          location,
+        });
+        if (error) throw new Error(error.message);
+      },
     },
     {
       userId,
       fileId: params.fileId,
       project: params.project,
       records: params.records,
+      links: params.links,
     }
   );
 }

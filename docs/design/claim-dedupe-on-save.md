@@ -88,6 +88,13 @@ the dedupe gate: **"Add to existing"** routes through `link_existing → linking
 record"** is the ordinary `accept`. A reload mid-gate falls back to the plain confirmation and the
 read re-runs — nothing is lost.
 
+The **propose path** is a batch reviewed in a client dialog, so its per-record dedupe decision
+rides in the **approve payload** (each included record is created or linked) rather than as
+proposal-FSM states — `persisting` stays the single, approve-only writer. Detection
+(`findProposalDuplicatesAction`) annotates the review per record; a link is a plain `evidence_links`
+insert onto the existing record (no schema change — the table has no one-link-per-record constraint
+and already carries `location`).
+
 **Invariant (extends ADR-0013 / ADR-0025):** every write (`saving` / `persisting` / `linking`)
 is reachable **only** from an explicit user decision step — `accept`/`approve` when no
 duplicate, or `save_new`/`link_existing` from the dedupe gate. No write shares a step with the

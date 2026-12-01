@@ -85,6 +85,15 @@ a parallel mechanism.
    - propose — the proposed record is not created; the new file passage is attached as evidence
      (`evidence_links`) to the existing claim, so it gains a source.
 
+   **Propose surfacing (refinement during build).** The proposal is a **batch reviewed in a client
+   dialog**, so — unlike the interview's FSM gate — the per-record dedupe decision rides in the
+   **approve payload** (each included record is either created or linked) rather than as new
+   proposal-FSM states; the proposal FSM's single writer (`persisting`, reachable only from
+   `approve`) is unchanged, so the HITL invariant holds without them. Detection is a read
+   (`findProposalDuplicatesAction`, per record) annotating the review; the link is a plain
+   `evidence_links` insert — feasible with no schema change because the table has no
+   one-link-per-record constraint and already carries `location`.
+
    Full field-level merge of two narratives (option E) is **deferred** to a follow-up — it is a
    content rewrite with its own HITL and conflict questions, not needed to stop fragmentation.
 

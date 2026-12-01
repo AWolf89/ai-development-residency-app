@@ -18,14 +18,17 @@ import Typography from "@mui/material/Typography";
 import {
   proposeRecordsAction,
   approveProposalAction,
+  findProposalDuplicatesAction,
 } from "@/lib/file-analysis/proposal/actions";
 import { contributionLabel } from "@/lib/provenance/types";
+import { brand } from "@/theme-tokens";
 import type {
   FileProposal,
   ProposalQuestion,
   ProposedProject,
   ProposedRecord,
 } from "@/lib/file-analysis/proposal/types";
+import type { DuplicateCandidate } from "@/lib/dedupe/types";
 
 type Phase = "questions" | "review" | "error";
 
@@ -79,6 +82,13 @@ export default function ProposeRecordsDialog({
   const [records, setRecords] = useState<ProposedRecord[]>([]);
   const [included, setIncluded] = useState<Set<number>>(new Set());
   const [dropped, setDropped] = useState(0);
+  // GF5 (ADR-0029): near-duplicate candidates per record index, and the user's per-record choice
+  // to fold a duplicate into an existing claim (record index → existing record id) instead of
+  // creating a new one. Detection is best-effort and never blocks the review.
+  const [dupes, setDupes] = useState<DuplicateCandidate[][]>([]);
+  const [linkChoices, setLinkChoices] = useState<Map<number, string>>(
+    new Map()
+  );
 
   const [questions, setQuestions] = useState<ProposalQuestion[]>([]);
   const [answers, setAnswers] = useState<string[]>([]);
@@ -87,6 +97,16 @@ export default function ProposeRecordsDialog({
   );
 
   const busy = loading || saving;
+
+  /** Kick off best-effort near-duplicate detection for the records under review (GF5). */
+  function detectDuplicates(recs: ProposedRecord[]) {
+    setDupes([]);
+    setLinkChoices(new Map());
+    if (recs.length === 0) return;
+    void findProposalDuplicatesAction(recs)
+      .then(setDupes)
+      .catch(() => setDupes([]));
+  }
 
   function applyProposal(res: {
     project: ProposedProject | null;
@@ -99,6 +119,7 @@ export default function ProposeRecordsDialog({
     setIncluded(new Set(res.records.map((_, i) => i)));
     setDropped(res.droppedRecords);
     setPhase("review");
+    detectDuplicates(res.records);
   }
 
   function runPass(priorAnswers?: { question: string; answer: string }[]) {
@@ -130,6 +151,8 @@ export default function ProposeRecordsDialog({
     setRecords([]);
     setIncluded(new Set());
     setDropped(0);
+    setDupes([]);
+    setLinkChoices(new Map());
     setQuestions([]);
     setAnswers([]);
     setAsked([]);
@@ -180,18 +203,38 @@ export default function ProposeRecordsDialog({
     });
   }
 
+  /** Fold this record into an existing claim (link) or create it anew (GF5). */
+  function toggleLink(index: number, recordId: string) {
+    setLinkChoices((prev) => {
+      const next = new Map(prev);
+      if (next.get(index) === recordId) next.delete(index);
+      else next.set(index, recordId);
+      return next;
+    });
+  }
+
   function approve() {
     const chosenProject =
       includeProject && project
         ? { ...project, name: project.name.trim() }
         : null;
-    const chosenRecords = records.filter((_, i) => included.has(i));
+    // Split the included records: those folded into an existing claim become links (the file's
+    // passage is attached to that record, no new fragment); the rest are created as new records.
+    const chosenRecords: ProposedRecord[] = [];
+    const links: { existingRecordId: string; location: string }[] = [];
+    records.forEach((record, i) => {
+      if (!included.has(i)) return;
+      const linkTo = linkChoices.get(i);
+      if (linkTo) links.push({ existingRecordId: linkTo, location: record.location });
+      else chosenRecords.push(record);
+    });
     setError(null);
     startSaving(async () => {
       const res = await approveProposalAction({
         fileId,
         project: chosenProject,
         records: chosenRecords,
+        links,
       });
       if (!res.ok) {
         setError(res.error);
@@ -371,49 +414,81 @@ export default function ProposeRecordsDialog({
                     Proposed evidence records — uncheck any that don’t fit.
                   </Typography>
                   <Stack spacing={1}>
-                    {records.map((record, i) => (
-                      <FormControlLabel
-                        key={i}
-                        sx={{ alignItems: "flex-start" }}
-                        control={
-                          <Checkbox
-                            checked={included.has(i)}
-                            onChange={() => toggleRecord(i)}
+                    {records.map((record, i) => {
+                      const match = dupes[i]?.[0];
+                      return (
+                        <Box key={i}>
+                          <FormControlLabel
+                            sx={{ alignItems: "flex-start" }}
+                            control={
+                              <Checkbox
+                                checked={included.has(i)}
+                                onChange={() => toggleRecord(i)}
+                              />
+                            }
+                            label={
+                              <Box sx={{ py: 0.5 }}>
+                                <Typography
+                                  variant="body2"
+                                  sx={{ fontWeight: 600 }}
+                                >
+                                  {record.title}{" "}
+                                  <Typography
+                                    component="span"
+                                    variant="caption"
+                                    color="text.secondary"
+                                  >
+                                    · {contributionLabel(record.contribution)} ·{" "}
+                                    {record.confidence} confidence
+                                  </Typography>
+                                </Typography>
+                                <Typography
+                                  variant="caption"
+                                  color="text.secondary"
+                                >
+                                  {record.decision} → {record.outcome}
+                                </Typography>
+                                <Typography
+                                  variant="caption"
+                                  color="text.secondary"
+                                  sx={{ display: "block", fontStyle: "italic" }}
+                                >
+                                  Cited: {record.location}
+                                </Typography>
+                              </Box>
+                            }
                           />
-                        }
-                        label={
-                          <Box sx={{ py: 0.5 }}>
-                            <Typography
-                              variant="body2"
-                              sx={{ fontWeight: 600 }}
-                            >
-                              {record.title}{" "}
+                          {match ? (
+                            <Box sx={{ pl: 4 }}>
                               <Typography
-                                component="span"
                                 variant="caption"
-                                color="text.secondary"
+                                sx={{ color: brand.accentText, display: "block" }}
                               >
-                                · {contributionLabel(record.contribution)} ·{" "}
-                                {record.confidence} confidence
+                                Similar to your existing claim “
+                                {match.title || "a saved record"}”.
                               </Typography>
-                            </Typography>
-                            <Typography
-                              variant="caption"
-                              color="text.secondary"
-                            >
-                              {record.decision} → {record.outcome}
-                            </Typography>
-                            <Typography
-                              variant="caption"
-                              color="text.secondary"
-                              sx={{ display: "block", fontStyle: "italic" }}
-                            >
-                              Cited: {record.location}
-                            </Typography>
-                          </Box>
-                        }
-                      />
-                    ))}
+                              <FormControlLabel
+                                sx={{ ml: 0 }}
+                                control={
+                                  <Checkbox
+                                    size="small"
+                                    checked={linkChoices.get(i) === match.recordId}
+                                    onChange={() => toggleLink(i, match.recordId)}
+                                    disabled={!included.has(i)}
+                                  />
+                                }
+                                label={
+                                  <Typography variant="caption">
+                                    Add this evidence to that claim instead of
+                                    creating a new record
+                                  </Typography>
+                                }
+                              />
+                            </Box>
+                          ) : null}
+                        </Box>
+                      );
+                    })}
                   </Stack>
                 </Box>
               )}

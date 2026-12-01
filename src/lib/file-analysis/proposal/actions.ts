@@ -11,8 +11,11 @@ import {
   proposedProjectSchema,
   proposedRecordSchema,
   type FileProposal,
+  type ProposedRecord,
 } from "./types";
 import type { ProposalResult } from "./types";
+import { findDuplicatesForDraft } from "@/lib/dedupe/server";
+import type { DuplicateCandidate } from "@/lib/dedupe/types";
 
 /**
  * Server Actions for Auto-propose project & evidence records (MVP 2 Phase 2). Deliberately split
@@ -61,6 +64,33 @@ export async function proposeRecordsAction(
   }
 }
 
+/**
+ * Detect near-duplicates for each proposed record (GF5, ADR-0029). A READ — it writes nothing, so
+ * the HITL split holds: this only annotates the review so the user can fold a duplicate into an
+ * existing claim or create it anew. Best-effort per record; a failure yields no candidates for it.
+ * Returns one candidate list per record, index-aligned with `records`.
+ */
+export async function findProposalDuplicatesAction(
+  records: ProposedRecord[]
+): Promise<DuplicateCandidate[][]> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+
+  return Promise.all(
+    records.map((record) =>
+      findDuplicatesForDraft({
+        title: record.title,
+        decision: record.decision,
+        outcome: record.outcome,
+        situation: record.situation,
+      })
+    )
+  );
+}
+
 export type ApproveResult =
   { ok: true; result: ProposalResult } | { ok: false; error: string };
 
@@ -68,6 +98,14 @@ const approveInputSchema = z.object({
   fileId: z.string().min(1),
   project: proposedProjectSchema.nullable(),
   records: z.array(proposedRecordSchema),
+  links: z
+    .array(
+      z.object({
+        existingRecordId: z.string().min(1),
+        location: z.string().min(1),
+      })
+    )
+    .optional(),
 });
 
 /** The explicit approve: persist the project + records the user confirmed. Nothing else writes. */
@@ -75,6 +113,7 @@ export async function approveProposalAction(input: {
   fileId: string;
   project: FileProposal["project"];
   records: FileProposal["records"];
+  links?: { existingRecordId: string; location: string }[];
 }): Promise<ApproveResult> {
   const supabase = await createClient();
   const {
@@ -86,7 +125,11 @@ export async function approveProposalAction(input: {
   if (!parsed.success) {
     return { ok: false, error: "Invalid proposal to save." };
   }
-  if (!parsed.data.project && parsed.data.records.length === 0) {
+  if (
+    !parsed.data.project &&
+    parsed.data.records.length === 0 &&
+    (parsed.data.links?.length ?? 0) === 0
+  ) {
     return { ok: false, error: "Nothing to save." };
   }
 
