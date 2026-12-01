@@ -6,7 +6,7 @@ function makeFakeRepo(
 ): TargetRoleRepository {
   return {
     getFrameworkItems: vi.fn(async () => [{ id: "sql", name: "SQL" }]),
-    searchOnet: vi.fn(async () => null),
+    searchOnetCandidates: vi.fn(async () => []),
     insertTargetRole: vi.fn(async () => ({ id: "new-role-id" })),
     updateTargetRole: vi.fn(async () => {}),
     replaceRequirements: vi.fn(async () => {}),
@@ -26,9 +26,9 @@ const validInput = {
 describe("saveTargetRole", () => {
   it("inserts the role and resolves each requirement's source (AC4–AC8)", async () => {
     const repo = makeFakeRepo({
-      // O*NET matches the teamwork requirement, nothing else.
-      searchOnet: vi.fn(async (req: string) =>
-        req.includes("Teamwork") ? { id: "onet-1" } : null
+      // A genuine O*NET candidate for the teamwork requirement, nothing else.
+      searchOnetCandidates: vi.fn(async (req: string) =>
+        req.includes("Teamwork") ? [{ id: "onet-1", name: "Teamwork" }] : []
       ),
     });
 
@@ -43,7 +43,7 @@ describe("saveTargetRole", () => {
       })
     );
     // SQL matched the framework, so O*NET is only consulted for the other two.
-    expect(repo.searchOnet).toHaveBeenCalledTimes(2);
+    expect(repo.searchOnetCandidates).toHaveBeenCalledTimes(2);
     expect(repo.replaceRequirements).toHaveBeenCalledWith(
       "new-role-id",
       userId,
@@ -65,6 +65,46 @@ describe("saveTargetRole", () => {
         }),
       ]
     );
+  });
+
+  it("labels every pasted-JD requirement 'job_description' when nothing genuinely matches — no false O*NET/Framework (card #20, BDD-a)", async () => {
+    // The repo returns O*NET rows that merely *substring*-contain a token of the
+    // requirement (the old bug's false positives). None is a genuine match, so
+    // every requirement must stay job_description.
+    const repo = makeFakeRepo({
+      getFrameworkItems: vi.fn(async () => [
+        { id: "svc", name: "Stakeholder Communication" },
+      ]),
+      searchOnetCandidates: vi.fn(async () => [
+        { id: "cm", name: "Communications and Media" },
+        { id: "td", name: "Telecommunications" },
+      ]),
+    });
+
+    await saveTargetRole(repo, {
+      userId,
+      input: {
+        title: "Backend Engineer",
+        jobDescription:
+          "A fairly long job description that passes the validation length.",
+        requirements: [
+          "Design distributed backend services in Go",
+          "5+ years backend development experience",
+          "Excellent written and verbal communication",
+        ],
+      },
+    });
+
+    const rows = (repo.replaceRequirements as ReturnType<typeof vi.fn>).mock
+      .calls[0][2] as Array<{
+      source: string;
+      reference_item_id: string | null;
+    }>;
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(row.source).toBe("job_description");
+      expect(row.reference_item_id).toBeNull();
+    }
   });
 
   it("saves nothing and returns the error when the intake is invalid (AC9)", async () => {

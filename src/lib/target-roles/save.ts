@@ -19,12 +19,22 @@ import {
   type RoleRequirementRow,
   type SourceOccupation,
 } from "./mappers";
-import { matchFramework, type FrameworkItem } from "./matching";
-import { resolveSource } from "./source";
+import {
+  matchFramework,
+  type FrameworkItem,
+  type ReferenceCandidate,
+} from "./matching";
+import { resolveRequirementSource } from "./source";
 
 export interface TargetRoleRepository {
   getFrameworkItems(): Promise<FrameworkItem[]>;
-  searchOnet(requirement: string): Promise<{ id: string } | null>;
+  /**
+   * Candidate O*NET reference rows whose name contains a search term from the
+   * requirement. Fetching candidates (not a pre-decided match) keeps the genuine-
+   * match decision in the pure resolver — a substring hit is never a match by
+   * itself (card #20).
+   */
+  searchOnetCandidates(requirement: string): Promise<ReferenceCandidate[]>;
   insertTargetRole(row: TargetRoleRow): Promise<{ id: string }>;
   updateTargetRole(id: string, row: TargetRoleRow): Promise<void>;
   /** Replace all of a role's requirements (idempotent on edit). */
@@ -84,9 +94,16 @@ export async function saveTargetRole(
   const frameworkItems = await repo.getFrameworkItems();
   const rows: RoleRequirementRow[] = [];
   for (const text of validated.value.requirements) {
-    const frameworkMatch = matchFramework(text, frameworkItems);
-    const onetMatch = frameworkMatch ? null : await repo.searchOnet(text);
-    const resolved = resolveSource({ frameworkMatch, onetMatch });
+    // Only reach for O*NET candidates when there is no framework match — the
+    // pure resolver makes the final (genuine-match-only) provenance decision.
+    const onetCandidates = matchFramework(text, frameworkItems)
+      ? []
+      : await repo.searchOnetCandidates(text);
+    const resolved = resolveRequirementSource({
+      requirement: text,
+      frameworkItems,
+      onetCandidates,
+    });
     rows.push(
       mapRequirementRow({
         userId: params.userId,
