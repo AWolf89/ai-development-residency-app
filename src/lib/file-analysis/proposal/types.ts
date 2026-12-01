@@ -33,6 +33,27 @@ export const PROPOSAL_CONFIDENCE = ["low", "medium", "high"] as const;
 export const proposalConfidenceSchema = z.enum(PROPOSAL_CONFIDENCE);
 export type ProposalConfidence = z.infer<typeof proposalConfidenceSchema>;
 
+/**
+ * The provenance dimension a clarification question is about (GF2, card #21). A closed enum so the
+ * FSM can de-duplicate across rounds structurally: once a dimension has been asked, a later round's
+ * question on that same dimension is dropped rather than shown again (AC: "never re-ask a question
+ * the user already answered"). The model classifies each question into one of these; an
+ * unclassified question (no dimension) is always treated as new, so this never suppresses a genuine
+ * new question — it only prevents provable repeats.
+ */
+export const CLARIFICATION_DIMENSIONS = [
+  "project_identity", // which project / is this one project vs several
+  "timeframe", // when it happened (start/end dates)
+  "organisation", // which organisation / employer / client
+  "contribution", // the person's role — individual vs team vs project
+  "outcome", // results, impact, metrics
+  "scope", // what the work covered / anything else
+] as const;
+export const clarificationDimensionSchema = z.enum(CLARIFICATION_DIMENSIONS);
+export type ClarificationDimension = z.infer<
+  typeof clarificationDimensionSchema
+>;
+
 // A required free-text field: non-empty once trimmed.
 const requiredText = z.string().trim().min(1);
 // An optional free-text field: a blank value becomes undefined so the mapper stores NULL.
@@ -92,8 +113,19 @@ export const proposalOutputSchema = z.object({
   projectClear: z.boolean(),
   project: modelProjectSchema.nullable(),
   records: z.array(modelRecordSchema).max(20),
-  /** Targeted questions when the file is ambiguous; empty when the model is confident. */
-  questions: z.array(z.string().trim().min(1).max(300)).max(5),
+  /**
+   * Targeted questions when the file is ambiguous; empty when the model is confident. Each carries
+   * the provenance `dimension` it is about so the FSM can drop a dimension already asked in an
+   * earlier round (GF2). `dimension` is optional so one unclassified question never fails the parse.
+   */
+  questions: z
+    .array(
+      z.object({
+        text: z.string().trim().min(1).max(300),
+        dimension: clarificationDimensionSchema.optional(),
+      })
+    )
+    .max(5),
 });
 export type ProposalOutput = z.infer<typeof proposalOutputSchema>;
 
@@ -122,8 +154,12 @@ export const proposedRecordSchema = z.object({
 });
 export type ProposedRecord = z.infer<typeof proposedRecordSchema>;
 
-/** One targeted clarification question shown to the user. */
-export const proposalQuestionSchema = z.object({ text: z.string().min(1) });
+/** One targeted clarification question shown to the user, tagged with the dimension it is about. */
+export const proposalQuestionSchema = z.object({
+  text: z.string().min(1),
+  /** Which provenance dimension this asks about, for cross-round de-duplication (GF2). Optional. */
+  dimension: clarificationDimensionSchema.optional(),
+});
 export type ProposalQuestion = z.infer<typeof proposalQuestionSchema>;
 
 /** Why a proposal run is paused — only ever the circuit breaker (no user-initiated pause). */
@@ -131,12 +167,14 @@ export const PROPOSAL_PAUSED_REASONS = ["circuit_breaker"] as const;
 export const proposalPausedReasonSchema = z.enum(PROPOSAL_PAUSED_REASONS);
 export type ProposalPausedReason = z.infer<typeof proposalPausedReasonSchema>;
 
-// Counters shared by every state: the clarification loop bound, progress, and the
-// consecutive-failure counter that drives the circuit breaker.
+// Counters shared by every state: the clarification loop bound, progress, the
+// consecutive-failure counter that drives the circuit breaker, and the set of provenance
+// dimensions already asked so a later round never re-asks one (GF2, card #21).
 const counters = {
   questionBudget: z.number().int().positive(),
   askedCount: z.number().int().nonnegative(),
   failureCount: z.number().int().nonnegative(),
+  askedDimensions: z.array(clarificationDimensionSchema).default([]),
 };
 
 /** What a completed persist produced, for the UI and idempotency. */
@@ -224,12 +262,20 @@ export const proposalEventSchema = z.discriminatedUnion("type", [
     project: proposedProjectSchema.nullable(),
     records: z.array(proposedRecordSchema),
     questions: z.array(proposalQuestionSchema),
+    /**
+     * True when the model reported a single clear project (GF2). A clear/simple file needs far
+     * less clarifying, so the FSM tightens its effective budget to one round. Optional and
+     * defaulting to false (ambiguous) so existing callers and the mock suite stay valid.
+     */
+    projectClear: z.boolean().optional(),
   }),
   z.object({
     type: z.literal("answers_submitted"),
     answers: z.array(z.string()),
   }),
   z.object({ type: z.literal("skip_clarification") }),
+  /** The user explicitly asked to stop asking and draft now (GF2) — ends the loop (AC2). */
+  z.object({ type: z.literal("draft_now") }),
   z.object({ type: z.literal("llm_failed") }),
   z.object({ type: z.literal("approve") }),
   z.object({
