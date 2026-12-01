@@ -282,6 +282,37 @@ async function main() {
     );
   }
 
+  // 5b) GF7 (card #22): persist honours each record's provenance. A file-cited record saves as
+  //     `artifact`; a record grounding marked `self_reported` (spoken phrasing) saves as such — the
+  //     propose step no longer stamps every record "artifact" regardless of how it was grounded.
+  {
+    const { deps, counters } = makeDeps();
+    const mixed: ProposedRecord[] = [
+      { ...RECORDS[0], source: "artifact" },
+      { ...RECORDS[1], source: "self_reported" },
+    ];
+    const persisting = reduce(
+      reduce(createProposal({ fileId: "file-1" }), {
+        type: "proposed",
+        project: null,
+        records: mixed,
+        questions: [],
+      }),
+      { type: "approve" }
+    );
+    await runSideEffects(persisting, deps);
+    const sourceOf = (i: number) =>
+      (counters.recordArgs[i].input as { source?: string }).source;
+    ok(
+      sourceOf(0) === "artifact",
+      "file-cited record is saved with source artifact"
+    );
+    ok(
+      sourceOf(1) === "self_reported",
+      "a self-reported record keeps that provenance when saved"
+    );
+  }
+
   // 6) GF5: a linked duplicate attaches the file passage to the existing record and creates
   // NO new record for it; new records still save normally.
   {

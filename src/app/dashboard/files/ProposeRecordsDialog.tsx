@@ -486,6 +486,9 @@ export default function ProposeRecordsDialog({
                                   >
                                     · {contributionLabel(record.contribution)} ·{" "}
                                     {record.confidence} confidence
+                                    {record.source === "self_reported"
+                                      ? " · self-reported"
+                                      : ""}
                                   </Typography>
                                 </Typography>
                                 <Typography

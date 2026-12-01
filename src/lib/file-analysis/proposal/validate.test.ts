@@ -113,3 +113,53 @@ describe("groundProposal — records (grounding, AC2)", () => {
     expect(records[0].why).toBeNull();
   });
 });
+
+describe("groundProposal — provenance bounding (GF7, card #22)", () => {
+  it("defaults an unspecified source to artifact (a file-cited record)", () => {
+    const { records } = groundProposal(output({ records: [baseRecord] }));
+    expect(records[0].source).toBe("artifact");
+  });
+
+  it("passes a high-confidence artifact record through unchanged", () => {
+    const { records } = groundProposal(
+      output({
+        records: [{ ...baseRecord, source: "artifact", confidence: "high" }],
+      })
+    );
+    expect(records[0].source).toBe("artifact");
+    expect(records[0].confidence).toBe("high");
+  });
+
+  it("labels a self-reported record and never shows it as a high-confidence file-grounded claim (AC2)", () => {
+    // The spoken 'personally wrote' is kept out of a high-confidence file claim: the model marks
+    // the record self_reported, and grounding caps its confidence so it cannot read as file-grounded.
+    const { records } = groundProposal(
+      output({
+        records: [
+          {
+            ...baseRecord,
+            decision: "Personally wrote the onboarding service.",
+            contribution: "individual",
+            source: "self_reported",
+            confidence: "high",
+          },
+        ],
+      })
+    );
+    expect(records).toHaveLength(1);
+    expect(records[0].source).toBe("self_reported");
+    expect(records[0].confidence).toBe("medium");
+  });
+
+  it("keeps a self-reported record's medium/low confidence as-is", () => {
+    const { records } = groundProposal(
+      output({
+        records: [
+          { ...baseRecord, source: "self_reported", confidence: "medium" },
+        ],
+      })
+    );
+    expect(records[0].source).toBe("self_reported");
+    expect(records[0].confidence).toBe("medium");
+  });
+});

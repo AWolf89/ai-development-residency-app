@@ -104,7 +104,10 @@ function recordInput(record: ProposedRecord) {
     decision: record.decision,
     why: record.why ?? "",
     outcome: record.outcome,
-    source: "artifact" as const, // backed by the uploaded file
+    // GF7 (card #22): honour the grounded provenance. A record is "artifact" (backed by the cited
+    // file passage) unless grounding marked it "self_reported" because its phrasing leaned on the
+    // person's spoken answers rather than the file. Defaults to "artifact" for older callers.
+    source: record.source ?? "artifact",
     isMetric: false,
     contribution: record.contribution ?? "",
   };
