@@ -8,9 +8,15 @@
  *   - A proposed **project** is kept only if it passes `validateProjectInput` (real name, valid
  *     ISO dates, start ≤ end). A malformed project is dropped to `null` rather than shown.
  *   - A proposed **record** is kept only if it carries a non-empty citation (`location`) AND
- *     passes `validateDecisionRecord` as an artifact-sourced record. A record with no supporting
- *     passage is ungrounded and dropped (AC2) — the model cannot assert evidence it did not cite.
+ *     passes `validateDecisionRecord`. A record with no supporting passage is ungrounded and
+ *     dropped (AC2) — the model cannot assert evidence it did not cite.
  *   - `contribution` is passed through untouched (optional, never defaulted to "individual").
+ *   - Provenance bounding (GF7, card #22): a record's `source` defaults to `artifact` (file-cited);
+ *     a `self_reported` record — one whose phrasing leans on the person's spoken clarification
+ *     answers rather than the cited passage — is never presented as a high-confidence file-grounded
+ *     claim, so its confidence is capped below `high`. This keeps the propose step from introducing
+ *     an overstatement (e.g. a spoken "personally wrote" over the document's "designed") as a
+ *     confident, file-cited claim; the reviewer (ADR-0016) stays the downstream safety net.
  *
  * Reuses the exact validators the manual forms use, so a proposed save and a hand-typed save are
  * held to the same gate (Humble Object / DRY, CLAUDE.md §3).
@@ -82,6 +88,15 @@ function groundRecord(
     return null;
   }
 
+  // Provenance (GF7): default an unspecified source to `artifact` — the record is anchored to the
+  // uploaded file at `location`. A `self_reported` record leans on the person's spoken answers for
+  // its (stronger) phrasing, so it must never read as a confident file-grounded claim.
+  const source = record.source ?? "artifact";
+  const confidence =
+    source === "self_reported" && record.confidence === "high"
+      ? "medium"
+      : record.confidence;
+
   const result = validateDecisionRecord({
     title: record.title,
     situation: record.situation,
@@ -89,7 +104,7 @@ function groundRecord(
     decision: record.decision,
     why: record.why ?? "",
     outcome: record.outcome,
-    source: "artifact",
+    source,
     isMetric: false,
     contribution: record.contribution ?? "",
   });
@@ -106,6 +121,7 @@ function groundRecord(
     outcome: result.value.outcome,
     contribution: result.value.contribution ?? null,
     location,
-    confidence: record.confidence,
+    source: result.value.source,
+    confidence,
   };
 }

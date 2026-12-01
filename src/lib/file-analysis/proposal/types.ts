@@ -18,6 +18,7 @@
  */
 import { z } from "zod";
 import { CONTRIBUTIONS } from "@/lib/provenance/types";
+import { DECISION_SOURCES } from "@/lib/decision-records/validation";
 
 /**
  * Output-token budget for one proposal call. A confident proposal is the app's largest structured
@@ -103,6 +104,15 @@ export const modelRecordSchema = z.object({
    * record without a citation, so an uncited record is never proposed (AC2).
    */
   location: z.string().trim().max(600).optional(),
+  /**
+   * Provenance of the record's claim (GF7, card #22). `artifact` means every part of it — including
+   * how strongly it describes the person's role — is supported by the cited passage. `self_reported`
+   * means a looser/stronger phrasing (e.g. a spoken "personally wrote" over the document's "designed")
+   * leans on the person's clarification answers, not the file. Optional; grounding defaults an
+   * unspecified source to `artifact` and caps a `self_reported` record below high confidence so spoken
+   * phrasing is never presented as a high-confidence file-grounded claim.
+   */
+  source: z.enum(DECISION_SOURCES).optional(),
   confidence: proposalConfidenceSchema,
 });
 export type ModelRecord = z.infer<typeof modelRecordSchema>;
@@ -150,6 +160,12 @@ export const proposedRecordSchema = z.object({
   contribution: z.enum(CONTRIBUTIONS).nullable(),
   /** The cited supporting passage; written to `evidence_links.location` (ADR-0022 §5.2). */
   location: z.string().min(1),
+  /**
+   * Provenance written to `decision_records.source` (GF7, card #22). Optional so existing callers
+   * and mocks stay valid; grounding always sets it ("artifact" unless the claim leans on spoken
+   * input, in which case "self_reported"). persist honours it instead of hardcoding "artifact".
+   */
+  source: z.enum(DECISION_SOURCES).optional(),
   confidence: proposalConfidenceSchema,
 });
 export type ProposedRecord = z.infer<typeof proposedRecordSchema>;
