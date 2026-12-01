@@ -81,7 +81,12 @@ const toConfirmationWithLM: InterviewEvent[] = [
 
 // The near-duplicates the orchestrator would surface (GF5, ADR-0029): resolved to record ids.
 const CANDIDATES = [
-  { recordId: "rec-9", title: "Idempotent payment capture", similarity: 0.9, score: 0.5 },
+  {
+    recordId: "rec-9",
+    title: "Idempotent payment capture",
+    similarity: 0.9,
+    score: 0.5,
+  },
 ];
 // accept now runs the dedupe check first; with no near-duplicate it falls through to saving.
 const acceptNoDup: InterviewEvent[] = [
@@ -395,7 +400,12 @@ describe("learning-moment gate (ADR-0025)", () => {
 
   it("awaiting_learning_moment --accept--> saving_learning_moment (the ONLY way in)", () => {
     const s = drive(
-      [...toConfirmationWithLM, ...acceptNoDup, { type: "saved" }, { type: "accept" }],
+      [
+        ...toConfirmationWithLM,
+        ...acceptNoDup,
+        { type: "saved" },
+        { type: "accept" },
+      ],
       { questionBudget: 6 }
     );
     expect(s.status).toBe("saving_learning_moment");
@@ -406,7 +416,12 @@ describe("learning-moment gate (ADR-0025)", () => {
 
   it("awaiting_learning_moment --reject--> asking, nothing saved", () => {
     const s = drive(
-      [...toConfirmationWithLM, ...acceptNoDup, { type: "saved" }, { type: "reject" }],
+      [
+        ...toConfirmationWithLM,
+        ...acceptNoDup,
+        { type: "saved" },
+        { type: "reject" },
+      ],
       { questionBudget: 6 }
     );
     expect(s.status).toBe("asking");
@@ -586,9 +601,12 @@ describe("invalid events are ignored (no throw, state unchanged)", () => {
   });
 
   it("complete is terminal — every event leaves it unchanged", () => {
-    const complete = drive([...toConfirmation, ...acceptNoDup, { type: "saved" }], {
-      questionBudget: 1,
-    });
+    const complete = drive(
+      [...toConfirmation, ...acceptNoDup, { type: "saved" }],
+      {
+        questionBudget: 1,
+      }
+    );
     expect(complete.status).toBe("complete");
     const events: InterviewEvent[] = [
       { type: "plan_ready" },
@@ -676,8 +694,10 @@ describe("HITL isolation invariant (R1 §3.4)", () => {
         if (enteredSaving) {
           // Either no near-duplicate (auto-continue of accept) or an explicit "save new".
           const allowed =
-            (status === "checking_duplicate" && event.type === "no_duplicates") ||
-            (status === "awaiting_dedupe_decision" && event.type === "save_new");
+            (status === "checking_duplicate" &&
+              event.type === "no_duplicates") ||
+            (status === "awaiting_dedupe_decision" &&
+              event.type === "save_new");
           expect(allowed).toBe(true);
         }
       }

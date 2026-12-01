@@ -828,7 +828,11 @@ function makeDeps(
     title: "x",
     questionBudget: 3,
   });
-  await submitAnswer(deps, { sessionId: s.sessionId, userId: "u1", answer: "a" });
+  await submitAnswer(deps, {
+    sessionId: s.sessionId,
+    userId: "u1",
+    answer: "a",
+  });
   const linked = await linkToExisting(deps, {
     sessionId: s.sessionId,
     userId: "u1",
@@ -840,7 +844,9 @@ function makeDeps(
     "after linking, the loop continues to the next question"
   );
   const turns = await store.repo.getTurns(s.sessionId);
-  const linkedTurn = turns.find((t) => t.decision_record_id === "existing-rec-42");
+  const linkedTurn = turns.find(
+    (t) => t.decision_record_id === "existing-rec-42"
+  );
   ok(
     linkedTurn?.status === "saved",
     "the turn is stamped with the EXISTING record id and marked saved"

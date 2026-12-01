@@ -50,7 +50,12 @@ describe("findDuplicateClaims", () => {
       { draft: DRAFT, excludeRecordId: null }
     );
     expect(out).toEqual([
-      { recordId: "rec-1", title: "Payment capture", similarity: 0.88, score: 0.5 },
+      {
+        recordId: "rec-1",
+        title: "Payment capture",
+        similarity: 0.88,
+        score: 0.5,
+      },
     ]);
   });
 
@@ -106,7 +111,11 @@ describe("findDuplicateClaims", () => {
       { draft: DRAFT, excludeRecordId: null }
     );
     expect(out).toHaveLength(1);
-    expect(out[0]).toMatchObject({ recordId: "rec-1", title: "Higher", score: 0.8 });
+    expect(out[0]).toMatchObject({
+      recordId: "rec-1",
+      title: "Higher",
+      score: 0.8,
+    });
   });
 
   it("ranks multiple records by score, descending", async () => {

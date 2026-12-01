@@ -71,9 +71,7 @@ describe("pickNearDuplicates", () => {
   });
 
   it("drops file-backed hits even when similar (only saved claims can be duplicated)", () => {
-    const out = pickNearDuplicates([
-      hit({ source: "file", similarity: 0.99 }),
-    ]);
+    const out = pickNearDuplicates([hit({ source: "file", similarity: 0.99 })]);
     expect(out).toEqual([]);
   });
 

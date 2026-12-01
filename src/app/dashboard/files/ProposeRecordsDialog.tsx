@@ -225,7 +225,8 @@ export default function ProposeRecordsDialog({
     records.forEach((record, i) => {
       if (!included.has(i)) return;
       const linkTo = linkChoices.get(i);
-      if (linkTo) links.push({ existingRecordId: linkTo, location: record.location });
+      if (linkTo)
+        links.push({ existingRecordId: linkTo, location: record.location });
       else chosenRecords.push(record);
     });
     setError(null);
@@ -462,7 +463,10 @@ export default function ProposeRecordsDialog({
                             <Box sx={{ pl: 4 }}>
                               <Typography
                                 variant="caption"
-                                sx={{ color: brand.accentText, display: "block" }}
+                                sx={{
+                                  color: brand.accentText,
+                                  display: "block",
+                                }}
                               >
                                 Similar to your existing claim “
                                 {match.title || "a saved record"}”.
@@ -472,8 +476,12 @@ export default function ProposeRecordsDialog({
                                 control={
                                   <Checkbox
                                     size="small"
-                                    checked={linkChoices.get(i) === match.recordId}
-                                    onChange={() => toggleLink(i, match.recordId)}
+                                    checked={
+                                      linkChoices.get(i) === match.recordId
+                                    }
+                                    onChange={() =>
+                                      toggleLink(i, match.recordId)
+                                    }
                                     disabled={!included.has(i)}
                                   />
                                 }

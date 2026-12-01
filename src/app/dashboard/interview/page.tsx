@@ -244,8 +244,8 @@ function DedupeCard({
             ))}
           </Box>
           <Typography variant="body2" color="text.secondary">
-            Add this evidence to that claim so it stays one strong claim, or save
-            it as a separate record — your choice.
+            Add this evidence to that claim so it stays one strong claim, or
+            save it as a separate record — your choice.
           </Typography>
           <DedupeGate
             sessionId={turn.session_id}
