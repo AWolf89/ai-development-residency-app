@@ -40,17 +40,16 @@ Any mechanism that depends on the Supabase auth cookie being session-scoped is u
 
 ## Considered Options
 
-* A — A session-scoped **marker cookie** we own, set only at sign-in, checked in middleware,
-  plus a 12-hour absolute cap from `last_sign_in_at`
+* A — A sign-in marker cookie plus a 12-hour absolute cap from last_sign_in_at
 * B — Strip `maxAge`/`expires` from Supabase's auth cookies to make them session cookies
 * C — Idle-activity timer: client idle hook + warning dialog + cross-tab sync + session cap
 * D — Shorten the Supabase JWT / refresh-token lifetime in the Supabase dashboard
 
 ## Decision Outcome
 
-Chosen option: **A — a sign-in marker cookie plus a 12-hour absolute cap**, because it is
-fully under our control, needs no client machinery, and does not rely on the library's cookie
-behaviour.
+Chosen option: "A — A sign-in marker cookie plus a 12-hour absolute cap from last_sign_in_at",
+because it is fully under our control, needs no client machinery, and does not rely on the
+library's cookie behaviour.
 
 1. **Marker cookie (browser-close re-auth).** A session-scoped cookie `cea-auth-active=1`
    (no `maxAge`/`expires`, `httpOnly`, `sameSite=lax`, `secure` in production, `path=/`) is set
