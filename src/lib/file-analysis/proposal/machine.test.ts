@@ -1,12 +1,17 @@
 import { describe, it, expect } from "vitest";
 import {
   BREAKER_THRESHOLD,
+  DEFAULT_QUESTION_BUDGET,
   QUESTION_HARD_CAP,
+  SIMPLE_FILE_QUESTION_BUDGET,
   budgetReached,
   createProposal,
+  effectiveQuestionBudget,
+  newQuestions,
   reduce,
 } from "./machine";
 import type {
+  ClarificationDimension,
   ProposalEvent,
   ProposalState,
   ProposedProject,
@@ -79,12 +84,49 @@ describe("createProposal", () => {
 
 describe("budgetReached", () => {
   it("is true only once asked >= budget", () => {
-    expect(
-      budgetReached({ questionBudget: 2, askedCount: 1, failureCount: 0 })
-    ).toBe(false);
-    expect(
-      budgetReached({ questionBudget: 2, askedCount: 2, failureCount: 0 })
-    ).toBe(true);
+    expect(budgetReached({ questionBudget: 2, askedCount: 1 })).toBe(false);
+    expect(budgetReached({ questionBudget: 2, askedCount: 2 })).toBe(true);
+  });
+});
+
+describe("effectiveQuestionBudget (GF2)", () => {
+  it("tightens a clear single project to one round", () => {
+    expect(effectiveQuestionBudget(DEFAULT_QUESTION_BUDGET, true)).toBe(
+      SIMPLE_FILE_QUESTION_BUDGET
+    );
+  });
+
+  it("keeps the configured budget for an ambiguous file", () => {
+    expect(effectiveQuestionBudget(DEFAULT_QUESTION_BUDGET, false)).toBe(
+      DEFAULT_QUESTION_BUDGET
+    );
+  });
+
+  it("never loosens: a budget already below the simple cap is unchanged", () => {
+    expect(effectiveQuestionBudget(1, true)).toBe(1);
+  });
+});
+
+describe("newQuestions (GF2 de-duplication)", () => {
+  const q = (
+    text: string,
+    dimension?: ClarificationDimension
+  ): { text: string; dimension?: ClarificationDimension } => ({
+    text,
+    dimension,
+  });
+
+  it("drops questions whose dimension was already asked", () => {
+    const kept = newQuestions(
+      [q("Which job?", "project_identity"), q("When?", "timeframe")],
+      ["project_identity"]
+    );
+    expect(kept.map((x) => x.text)).toEqual(["When?"]);
+  });
+
+  it("always keeps an unclassified question (no dimension)", () => {
+    const kept = newQuestions([q("Anything else?")], ["project_identity"]);
+    expect(kept).toHaveLength(1);
   });
 });
 
@@ -154,6 +196,73 @@ describe("awaiting_clarification", () => {
     expect(s.status).toBe("awaiting_proposal_review");
     if (s.status !== "awaiting_proposal_review") throw new Error("bad");
     expect(s.records).toEqual([RECORD]);
+  });
+});
+
+describe("GF2 (card #21): tighter budget, draft-now, no re-asks", () => {
+  const idQuestion = {
+    text: "Which job to focus on?",
+    dimension: "project_identity" as const,
+  };
+  const timeQuestion = {
+    text: "When did this happen?",
+    dimension: "timeframe" as const,
+  };
+
+  it("records the dimension it asked on the round it asks", () => {
+    const s = drive([proposed({ questions: [idQuestion] })]);
+    expect(s.status).toBe("awaiting_clarification");
+    if (s.status !== "awaiting_clarification") throw new Error("bad");
+    expect(s.askedDimensions).toEqual(["project_identity"]);
+  });
+
+  // BDD: "User can skip ahead to a draft" — draft_now ends the loop immediately (AC2).
+  it("draft_now from awaiting_clarification → review immediately", () => {
+    const asking = drive([proposed({ questions: [idQuestion] })]);
+    expect(asking.status).toBe("awaiting_clarification");
+    const s = reduce(asking, { type: "draft_now" });
+    expect(s.status).toBe("awaiting_proposal_review");
+    if (s.status !== "awaiting_proposal_review") throw new Error("bad");
+    expect(s.records).toEqual([RECORD]);
+  });
+
+  // A clear single project is capped to one round even when the default budget is 3 (GF2).
+  it("a clear single project asks at most one round, then drafts", () => {
+    const r1 = drive([
+      proposed({ projectClear: true, questions: [idQuestion] }),
+    ]);
+    expect(r1.status).toBe("awaiting_clarification");
+    expect(r1.askedCount).toBe(1);
+    const r2 = reduce(
+      reduce(r1, { type: "answers_submitted", answers: ["the Acme role"] }),
+      // Still unclear, a brand-new dimension — but the simple-file budget (1) is spent → review.
+      proposed({ projectClear: true, questions: [timeQuestion] })
+    );
+    expect(r2.status).toBe("awaiting_proposal_review");
+  });
+
+  // BDD: "Questions are not repeated across rounds" — an already-asked dimension is dropped (AC3).
+  it("never re-asks a dimension answered in an earlier round", () => {
+    const r1 = drive([proposed({ questions: [idQuestion] })]);
+    expect(r1.status).toBe("awaiting_clarification");
+    const r2 = reduce(
+      reduce(r1, { type: "answers_submitted", answers: ["the Acme role"] }),
+      // The model unhelpfully repeats the same dimension; nothing new remains → draft, don't re-ask.
+      proposed({ questions: [idQuestion] })
+    );
+    expect(r2.status).toBe("awaiting_proposal_review");
+  });
+
+  it("asks only the genuinely new dimension, dropping the repeat", () => {
+    const r1 = drive([proposed({ questions: [idQuestion] })]);
+    const r2 = reduce(
+      reduce(r1, { type: "answers_submitted", answers: ["x"] }),
+      proposed({ questions: [idQuestion, timeQuestion] })
+    );
+    expect(r2.status).toBe("awaiting_clarification");
+    if (r2.status !== "awaiting_clarification") throw new Error("bad");
+    expect(r2.questions.map((q) => q.text)).toEqual([timeQuestion.text]);
+    expect(r2.askedDimensions).toEqual(["project_identity", "timeframe"]);
   });
 });
 

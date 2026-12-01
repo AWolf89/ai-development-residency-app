@@ -63,7 +63,10 @@ export async function proposeFromFile(
     projectClear: data.projectClear,
     project: grounded.project,
     records: grounded.records,
-    questions: data.questions.map((text) => ({ text })),
+    questions: data.questions.map((q) => ({
+      text: q.text,
+      dimension: q.dimension,
+    })),
     droppedRecords: grounded.droppedRecords,
   };
 }

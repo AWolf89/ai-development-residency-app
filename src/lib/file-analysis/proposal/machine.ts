@@ -9,25 +9,39 @@
  *     can never share a step. `edit` and `reject` can never reach `persisting` (AC3).
  *   - Ask-don't-guess (AC4): an ambiguous file (the model returned questions, typically because
  *     no single project is clear) routes to `awaiting_clarification` instead of inventing one.
- *   - Loop bound (R1 §3.5): the `budgetReached` guard stops asking once the question budget is
- *     spent; the budget is clamped to a hard cap so no configuration can exceed it.
+ *   - Loop bound (R1 §3.5, GF2): the `budgetReached` guard stops asking once the budget is spent;
+ *     the budget is clamped to a hard cap so no configuration can exceed it, and a clear single
+ *     project tightens it to one round. Questions whose provenance dimension was already asked are
+ *     dropped, so a later round never re-asks what the user answered, and an explicit `draft_now`
+ *     ends the loop immediately.
  *   - Circuit breaker + failure safety (R1 §3.5, AC5): consecutive `llm_failed` events trip the
  *     run to `paused` instead of retrying without end; a failure never persists anything.
  *
  * Deliberately mirrors `src/lib/file-analysis/machine.ts` so the two FSMs read identically.
  */
-import type { ProposalEvent, ProposalState } from "./types";
+import type {
+  ClarificationDimension,
+  ProposalEvent,
+  ProposalQuestion,
+  ProposalState,
+} from "./types";
 
-/** Never ask more than this many clarification questions, whatever the budget asks for. */
+/** Never ask more than this many clarification rounds, whatever the budget asks for. */
 export const QUESTION_HARD_CAP = 5;
 /** Default number of clarification rounds when the caller does not set one. */
 export const DEFAULT_QUESTION_BUDGET = 3;
+/**
+ * A single clear/simple file needs far less clarifying (GF2, card #21): once the model reports a
+ * clear single project, the effective budget drops to one round so a straightforward resume is not
+ * marched through three. The hard cap is unchanged; this only tightens, never loosens.
+ */
+export const SIMPLE_FILE_QUESTION_BUDGET = 1;
 /** Consecutive model failures that trip the circuit breaker. */
 export const BREAKER_THRESHOLD = 3;
 
 type Counters = Pick<
   ProposalState,
-  "questionBudget" | "askedCount" | "failureCount"
+  "questionBudget" | "askedCount" | "failureCount" | "askedDimensions"
 >;
 
 /** Start a fresh proposal run in `proposing`, clamping the budget to [1, hard cap]. */
@@ -46,12 +60,58 @@ export function createProposal(opts: {
     questionBudget,
     askedCount: 0,
     failureCount: 0,
+    askedDimensions: [],
   };
 }
 
-/** True once as many clarification rounds have been asked as the budget allows. */
-export function budgetReached(state: Counters): boolean {
+/**
+ * The budget actually in force for this pass. A clear single project (simple file) is capped to
+ * one round; an ambiguous file keeps the configured budget (GF2). Never exceeds the configured
+ * budget, so it can only tighten the loop.
+ */
+export function effectiveQuestionBudget(
+  questionBudget: number,
+  projectClear: boolean
+): number {
+  return projectClear
+    ? Math.min(questionBudget, SIMPLE_FILE_QUESTION_BUDGET)
+    : questionBudget;
+}
+
+/** True once as many clarification rounds have been asked as the given budget allows. */
+export function budgetReached(state: {
+  questionBudget: number;
+  askedCount: number;
+}): boolean {
   return state.askedCount >= state.questionBudget;
+}
+
+/**
+ * The questions worth asking this round: drop any whose provenance dimension was already asked, so
+ * the loop never re-asks what the user already answered (GF2, AC3). An unclassified question (no
+ * dimension) is always kept — de-duplication only suppresses provable repeats.
+ */
+export function newQuestions(
+  questions: ProposalQuestion[],
+  askedDimensions: ClarificationDimension[]
+): ProposalQuestion[] {
+  return questions.filter(
+    (q) => q.dimension === undefined || !askedDimensions.includes(q.dimension)
+  );
+}
+
+/** Merge the dimensions just asked into the running set, without duplicates. */
+function mergeDimensions(
+  askedDimensions: ClarificationDimension[],
+  questions: ProposalQuestion[]
+): ClarificationDimension[] {
+  const next = [...askedDimensions];
+  for (const q of questions) {
+    if (q.dimension !== undefined && !next.includes(q.dimension)) {
+      next.push(q.dimension);
+    }
+  }
+  return next;
 }
 
 /** A model failure during `proposing`: count it and trip the breaker at the cap. */
@@ -69,6 +129,7 @@ function onFailure(
       questionBudget: c.questionBudget,
       askedCount: c.askedCount,
       failureCount,
+      askedDimensions: c.askedDimensions,
     };
   }
   return { ...state, failureCount };
@@ -87,24 +148,34 @@ export function reduce(
     questionBudget: state.questionBudget,
     askedCount: state.askedCount,
     failureCount: state.failureCount,
+    askedDimensions: state.askedDimensions,
   };
 
   switch (state.status) {
     case "proposing":
       if (event.type === "proposed") {
-        // Ask-don't-guess: when the file is ambiguous (questions returned) and the budget still
-        // allows, pause to ask instead of proposing a guess. Otherwise present whatever project
-        // and records survived grounding (either may be empty — never forced).
-        if (event.questions.length > 0 && !budgetReached(c)) {
+        // Ask-don't-guess, but no more than needed (GF2):
+        //  - a clear single project tightens the budget to one round (SIMPLE_FILE_QUESTION_BUDGET);
+        //  - questions whose dimension was already asked are dropped so we never re-ask (AC3);
+        //  - we only pause to ask when some genuinely new question remains AND budget is left.
+        // Otherwise present whatever project and records survived grounding (either may be empty).
+        const projectClear = event.projectClear ?? false;
+        const budget = effectiveQuestionBudget(c.questionBudget, projectClear);
+        const toAsk = newQuestions(event.questions, c.askedDimensions);
+        if (
+          toAsk.length > 0 &&
+          !budgetReached({ questionBudget: budget, askedCount: c.askedCount })
+        ) {
           return {
             status: "awaiting_clarification",
             fileId,
             project: event.project,
             records: event.records,
-            questions: event.questions,
+            questions: toAsk,
             questionBudget: c.questionBudget,
             askedCount: c.askedCount + 1,
             failureCount: 0, // a successful pass resets the breaker
+            askedDimensions: mergeDimensions(c.askedDimensions, toAsk),
           };
         }
         return {
@@ -115,6 +186,7 @@ export function reduce(
           questionBudget: c.questionBudget,
           askedCount: c.askedCount,
           failureCount: 0,
+          askedDimensions: c.askedDimensions,
         };
       }
       if (event.type === "llm_failed") return onFailure(state, fileId, c);
@@ -125,8 +197,11 @@ export function reduce(
       if (event.type === "answers_submitted") {
         return { status: "proposing", fileId, ...c };
       }
-      // The user declined to answer → present the proposal we already have.
-      if (event.type === "skip_clarification") {
+      // The user declined to answer, or explicitly asked to draft now (GF2, AC2) → end the loop
+      // and present the proposal we already have. `draft_now` is the explicit "no more questions"
+      // intent; `skip_clarification` is "I won't answer these". Both go straight to review — a side
+      // effect never shares this step (the write is still gated behind `approve`).
+      if (event.type === "skip_clarification" || event.type === "draft_now") {
         return {
           status: "awaiting_proposal_review",
           fileId,

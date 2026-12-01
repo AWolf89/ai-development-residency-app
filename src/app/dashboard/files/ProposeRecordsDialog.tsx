@@ -20,9 +20,15 @@ import {
   approveProposalAction,
   findProposalDuplicatesAction,
 } from "@/lib/file-analysis/proposal/actions";
+import {
+  DEFAULT_QUESTION_BUDGET,
+  effectiveQuestionBudget,
+  newQuestions,
+} from "@/lib/file-analysis/proposal/machine";
 import { contributionLabel } from "@/lib/provenance/types";
 import { brand } from "@/theme-tokens";
 import type {
+  ClarificationDimension,
   FileProposal,
   ProposalQuestion,
   ProposedProject,
@@ -95,6 +101,12 @@ export default function ProposeRecordsDialog({
   const [asked, setAsked] = useState<{ question: string; answer: string }[]>(
     []
   );
+  // GF2 (card #21): bound the clarification loop and never re-ask a dimension. `askedCount` is how
+  // many rounds have been shown; `askedDimensions` is the provenance dimensions already asked.
+  const [askedCount, setAskedCount] = useState(0);
+  const [askedDimensions, setAskedDimensions] = useState<
+    ClarificationDimension[]
+  >([]);
 
   const busy = loading || saving;
 
@@ -122,7 +134,51 @@ export default function ProposeRecordsDialog({
     detectDuplicates(res.records);
   }
 
-  function runPass(priorAnswers?: { question: string; answer: string }[]) {
+  /**
+   * Decide what one proposal pass leads to (GF2). Mirrors the proposal FSM's `proposing` transition
+   * with the same pure helpers: drop questions whose dimension was already asked, tighten the budget
+   * to one round for a clear single project, and when nothing new is worth asking (or the budget is
+   * spent) draft straight away instead of showing another round. `ctx` carries the rounds asked and
+   * the dimensions so far — passed explicitly so a freshly opened dialog is not read from stale state.
+   */
+  function handlePass(
+    res: FileProposal,
+    ctx: { askedCount: number; askedDimensions: ClarificationDimension[] }
+  ) {
+    if (res.questions.length > 0) {
+      const toAsk = newQuestions(res.questions, ctx.askedDimensions);
+      const budget = effectiveQuestionBudget(
+        DEFAULT_QUESTION_BUDGET,
+        res.projectClear
+      );
+      if (toAsk.length > 0 && ctx.askedCount < budget) {
+        // Keep the partial proposal so "Draft now" can proceed with what we have.
+        setProject(res.project);
+        setRecords(res.records);
+        setDropped(res.droppedRecords);
+        setQuestions(toAsk);
+        setAnswers(toAsk.map(() => ""));
+        setAskedCount(ctx.askedCount + 1);
+        setAskedDimensions(() => {
+          const next = [...ctx.askedDimensions];
+          for (const q of toAsk) {
+            if (q.dimension !== undefined && !next.includes(q.dimension)) {
+              next.push(q.dimension);
+            }
+          }
+          return next;
+        });
+        setPhase("questions");
+        return;
+      }
+    }
+    applyProposal(res);
+  }
+
+  function runPass(
+    priorAnswers?: { question: string; answer: string }[],
+    ctx?: { askedCount: number; askedDimensions: ClarificationDimension[] }
+  ) {
     startLoading(async () => {
       const res = await proposeRecordsAction(fileId, priorAnswers);
       if (!res.ok) {
@@ -131,17 +187,7 @@ export default function ProposeRecordsDialog({
         return;
       }
       setError(null);
-      if (res.questions.length > 0) {
-        // Keep the partial proposal so "Skip" can proceed with what we have.
-        setProject(res.project);
-        setRecords(res.records);
-        setDropped(res.droppedRecords);
-        setQuestions(res.questions);
-        setAnswers(res.questions.map(() => ""));
-        setPhase("questions");
-        return;
-      }
-      applyProposal(res);
+      handlePass(res, ctx ?? { askedCount, askedDimensions });
     });
   }
 
@@ -156,24 +202,21 @@ export default function ProposeRecordsDialog({
     setQuestions([]);
     setAnswers([]);
     setAsked([]);
+    setAskedCount(0);
+    setAskedDimensions([]);
     setPhase("review");
     setOpen(true);
+    const base = {
+      askedCount: 0,
+      askedDimensions: [] as ClarificationDimension[],
+    };
     // Seed from the orchestrator's already-computed proposal when the flow wizard supplies it, so
-    // the propose entry point runs once, not twice. Mirrors runPass's success branch exactly.
+    // the propose entry point runs once, not twice. Same budget/de-dup decision as a fresh pass.
     if (initialProposal) {
-      if (initialProposal.questions.length > 0) {
-        setProject(initialProposal.project);
-        setRecords(initialProposal.records);
-        setDropped(initialProposal.droppedRecords);
-        setQuestions(initialProposal.questions);
-        setAnswers(initialProposal.questions.map(() => ""));
-        setPhase("questions");
-      } else {
-        applyProposal(initialProposal);
-      }
+      handlePass(initialProposal, base);
       return;
     }
-    runPass();
+    runPass(undefined, base);
   }
 
   function close() {
@@ -190,7 +233,8 @@ export default function ProposeRecordsDialog({
     runPass(pairs);
   }
 
-  function skipQuestions() {
+  /** "Draft now" (GF2, AC2): stop asking and draft from what we have — no further model call. */
+  function draftNow() {
     applyProposal({ project, records, droppedRecords: dropped });
   }
 
@@ -307,7 +351,8 @@ export default function ProposeRecordsDialog({
             <Stack spacing={2}>
               <Typography variant="body2" color="text.secondary">
                 This file isn’t clear enough to propose a project confidently. A
-                few answers would help — or skip to review what was found.
+                few answers would help — or choose “Draft now” to go straight to
+                a draft with what was found.
               </Typography>
               {questions.map((q, i) => (
                 <Stack key={i} spacing={0.75}>
@@ -516,7 +561,7 @@ export default function ProposeRecordsDialog({
             <Button disabled>Working…</Button>
           ) : phase === "questions" ? (
             <>
-              <Button onClick={skipQuestions}>Skip</Button>
+              <Button onClick={draftNow}>Draft now</Button>
               <Button
                 variant="contained"
                 onClick={submitAnswers}
