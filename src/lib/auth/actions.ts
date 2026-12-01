@@ -1,29 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { cookies } from "next/headers";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { validateCredentials } from "@/lib/auth/validation";
-import {
-  SESSION_MARKER_COOKIE,
-  SESSION_MARKER_VALUE,
-  sessionMarkerCookieOptions,
-} from "@/lib/auth/session";
-
-/**
- * Set the session-scoped sign-in marker (ADR-0030). Called on every successful
- * sign-in so the middleware can tell a live browser session from one that was
- * closed and reopened. Having no expiry, it dies when the browser session ends.
- */
-async function setSessionMarker(): Promise<void> {
-  const cookieStore = await cookies();
-  cookieStore.set(
-    SESSION_MARKER_COOKIE,
-    SESSION_MARKER_VALUE,
-    sessionMarkerCookieOptions(process.env.NODE_ENV === "production")
-  );
-}
+import { validateCredentials, validatePassword } from "@/lib/auth/validation";
+import { setSessionMarker, clearSessionMarker } from "@/lib/auth/marker";
 
 /**
  * Result shape returned to a form via `useActionState`.
@@ -93,9 +75,86 @@ export async function logout(): Promise<void> {
   const supabase = await createClient();
   await supabase.auth.signOut();
 
-  const cookieStore = await cookies();
-  cookieStore.delete(SESSION_MARKER_COOKIE);
+  await clearSessionMarker();
 
   revalidatePath("/", "layout");
   redirect("/login");
+}
+
+/**
+ * Step 1 of password reset: email a recovery link. The response is always the
+ * same neutral notice whether or not an account exists, so the form cannot be
+ * used to discover which emails are registered (no account enumeration). The
+ * link returns the user to /auth/callback, which forwards to /reset-password.
+ */
+export async function requestPasswordReset(
+  _prevState: AuthState | undefined,
+  formData: FormData
+): Promise<AuthState> {
+  const neutralNotice: AuthState = {
+    notice:
+      "If an account exists for that email, we've sent a link to reset your password.",
+  };
+
+  const email = formData.get("email");
+  if (typeof email !== "string" || email.trim() === "") {
+    return { error: "Enter your email address." };
+  }
+
+  const headerStore = await headers();
+  const host = headerStore.get("host");
+  const proto = headerStore.get("x-forwarded-proto") ?? "http";
+  if (!host) {
+    // Cannot build an absolute redirect without the host; fail safe.
+    return neutralNotice;
+  }
+  const redirectTo = `${proto}://${host}/auth/callback?next=${encodeURIComponent(
+    "/reset-password"
+  )}`;
+
+  const supabase = await createClient();
+  // Ignore the result on purpose: a missing account must look identical to a
+  // real one. Supabase also rate-limits this call server-side.
+  await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
+
+  return neutralNotice;
+}
+
+/**
+ * Step 2 of password reset: set the new password. Reachable only with a live
+ * recovery session (established by /auth/callback from the emailed code); the
+ * page guards that before rendering the form.
+ */
+export async function updatePassword(
+  _prevState: AuthState | undefined,
+  formData: FormData
+): Promise<AuthState> {
+  const result = validatePassword(formData.get("password"));
+  if (!result.ok) {
+    return { error: result.error };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return {
+      error:
+        "Your reset link has expired. Request a new one from the login page.",
+    };
+  }
+
+  const { error } = await supabase.auth.updateUser({ password: result.value });
+  if (error) {
+    return { error: error.message };
+  }
+
+  // End the recovery session and have the user sign in with the new password.
+  // This guarantees a fresh last_sign_in_at (so the 12h cap starts clean) and
+  // follows the usual "re-authenticate after a password change" practice.
+  await supabase.auth.signOut();
+  await clearSessionMarker();
+  revalidatePath("/", "layout");
+  redirect("/login?notice=password_updated");
 }

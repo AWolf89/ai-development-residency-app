@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import {
   SESSION_MARKER_COOKIE,
   SESSION_MAX_AGE_MS,
+  isAuthFlowPath,
   shouldForceReauth,
 } from "@/lib/auth/session";
 
@@ -50,6 +51,7 @@ export async function updateSession(request: NextRequest) {
 
   if (
     user &&
+    !isAuthFlowPath(request.nextUrl.pathname) &&
     shouldForceReauth({
       hasActiveMarker: request.cookies.has(SESSION_MARKER_COOKIE),
       lastSignInAt: user.last_sign_in_at,
@@ -59,13 +61,9 @@ export async function updateSession(request: NextRequest) {
   ) {
     // Pause the stale session: signOut() clears the Supabase cookies (onto
     // supabaseResponse via setAll); we also drop the marker and send to /login.
+    // Auth-flow paths (login/signup/reset, /auth/*) are exempt above, so this
+    // only fires on the app's protected areas — no redirect loop.
     await supabase.auth.signOut();
-
-    // Already at /login: just return with the cleared cookies, no redirect loop.
-    if (request.nextUrl.pathname === "/login") {
-      supabaseResponse.cookies.delete(SESSION_MARKER_COOKIE);
-      return supabaseResponse;
-    }
 
     const redirectResponse = NextResponse.redirect(
       new URL("/login", request.url)

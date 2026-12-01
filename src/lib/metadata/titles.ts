@@ -22,6 +22,8 @@ export const STATIC_TITLES = {
   // Public / auth
   login: "Log in",
   signup: "Sign up",
+  forgotPassword: "Reset your password",
+  resetPassword: "Choose a new password",
 
   // Dashboard
   dashboard: "Your evidence profile",

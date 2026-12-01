@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   SESSION_MAX_AGE_MS,
   isSessionExpired,
+  isAuthFlowPath,
   shouldForceReauth,
   sessionMarkerCookieOptions,
 } from "./session";
@@ -79,6 +80,26 @@ describe("shouldForceReauth", () => {
         maxAgeMs: SESSION_MAX_AGE_MS,
       })
     ).toBe(true);
+  });
+});
+
+describe("isAuthFlowPath", () => {
+  it("matches the public auth pages and the callback", () => {
+    for (const path of [
+      "/login",
+      "/signup",
+      "/forgot-password",
+      "/reset-password",
+      "/auth/callback",
+    ]) {
+      expect(isAuthFlowPath(path)).toBe(true);
+    }
+  });
+
+  it("does not match protected app paths", () => {
+    for (const path of ["/dashboard", "/dashboard/files", "/", "/loginx"]) {
+      expect(isAuthFlowPath(path)).toBe(false);
+    }
   });
 });
 

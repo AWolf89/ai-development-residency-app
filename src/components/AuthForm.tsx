@@ -24,6 +24,12 @@ type AuthFormProps = {
   altText: string;
   altHref: string;
   altLinkLabel: string;
+  /** Error from a redirect (e.g. a failed callback), shown until the form is submitted. */
+  initialError?: string;
+  /** Success notice from a redirect (e.g. after a password reset). */
+  initialNotice?: string;
+  /** When set, render a "Forgot password?" link to this href. */
+  forgotHref?: string;
 };
 
 export default function AuthForm({
@@ -33,8 +39,13 @@ export default function AuthForm({
   altText,
   altHref,
   altLinkLabel,
+  initialError,
+  initialNotice,
+  forgotHref,
 }: AuthFormProps) {
   const [state, formAction, pending] = useActionState(action, undefined);
+  const errorMessage = state?.error ?? initialError;
+  const noticeMessage = state?.notice ?? initialNotice;
 
   return (
     <Container maxWidth="xs" sx={{ py: 10 }}>
@@ -44,9 +55,9 @@ export default function AuthForm({
             {title}
           </Typography>
 
-          {state?.error ? <Alert severity="error">{state.error}</Alert> : null}
-          {state?.notice ? (
-            <Alert severity="success">{state.notice}</Alert>
+          {errorMessage ? <Alert severity="error">{errorMessage}</Alert> : null}
+          {noticeMessage ? (
+            <Alert severity="success">{noticeMessage}</Alert>
           ) : null}
 
           <TextField
@@ -65,6 +76,17 @@ export default function AuthForm({
             required
             fullWidth
           />
+
+          {forgotHref ? (
+            <Link
+              component={NextLink}
+              href={forgotHref}
+              variant="body2"
+              sx={{ alignSelf: "flex-start", mt: -1 }}
+            >
+              Forgot password?
+            </Link>
+          ) : null}
 
           <Button
             type="submit"

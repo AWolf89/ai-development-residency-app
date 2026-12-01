@@ -46,3 +46,24 @@ export function validateCredentials(
 
   return { ok: true, value: { email: trimmedEmail, password } };
 }
+
+export type PasswordValidationResult =
+  { ok: true; value: string } | { ok: false; error: string };
+
+/**
+ * Validate a standalone new password (e.g. on the reset-password screen),
+ * applying the same minimum-length rule as sign-up. Supabase does the
+ * authoritative check; this gives a fast, friendly message first.
+ */
+export function validatePassword(password: unknown): PasswordValidationResult {
+  if (typeof password !== "string" || password === "") {
+    return { ok: false, error: "Enter a new password." };
+  }
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    return {
+      ok: false,
+      error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`,
+    };
+  }
+  return { ok: true, value: password };
+}
