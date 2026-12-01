@@ -192,19 +192,33 @@ export default function FileAnalyzeDialog({
                 guess.
               </Typography>
               {questions.map((q, i) => (
-                <TextField
-                  key={i}
-                  label={q.text}
-                  value={answers[i]}
-                  onChange={(e) =>
-                    setAnswers((prev) =>
-                      prev.map((a, j) => (j === i ? e.target.value : a))
-                    )
-                  }
-                  fullWidth
-                  multiline
-                  minRows={1}
-                />
+                // card 18.6: render the question as a wrapping label above the field. As a MUI
+                // TextField `label` it was single-line and ellipsis-truncated, so the user could not
+                // read the full question — mirrors ProposeRecordsDialog's accessible pattern.
+                <Stack key={i} spacing={0.75}>
+                  <Typography
+                    id={`${titleId}-q${i}`}
+                    variant="body2"
+                    sx={{ fontWeight: 600 }}
+                  >
+                    {q.text}
+                  </Typography>
+                  <TextField
+                    value={answers[i]}
+                    onChange={(e) =>
+                      setAnswers((prev) =>
+                        prev.map((a, j) => (j === i ? e.target.value : a))
+                      )
+                    }
+                    placeholder="Your answer"
+                    slotProps={{
+                      htmlInput: { "aria-labelledby": `${titleId}-q${i}` },
+                    }}
+                    fullWidth
+                    multiline
+                    minRows={1}
+                  />
+                </Stack>
               ))}
             </Stack>
           ) : phase === "review" ? (
