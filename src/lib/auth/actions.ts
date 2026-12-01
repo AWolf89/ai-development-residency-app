@@ -1,9 +1,29 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { validateCredentials } from "@/lib/auth/validation";
+import {
+  SESSION_MARKER_COOKIE,
+  SESSION_MARKER_VALUE,
+  sessionMarkerCookieOptions,
+} from "@/lib/auth/session";
+
+/**
+ * Set the session-scoped sign-in marker (ADR-0030). Called on every successful
+ * sign-in so the middleware can tell a live browser session from one that was
+ * closed and reopened. Having no expiry, it dies when the browser session ends.
+ */
+async function setSessionMarker(): Promise<void> {
+  const cookieStore = await cookies();
+  cookieStore.set(
+    SESSION_MARKER_COOKIE,
+    SESSION_MARKER_VALUE,
+    sessionMarkerCookieOptions(process.env.NODE_ENV === "production")
+  );
+}
 
 /**
  * Result shape returned to a form via `useActionState`.
@@ -33,6 +53,7 @@ export async function login(
     return { error: error.message };
   }
 
+  await setSessionMarker();
   revalidatePath("/", "layout");
   redirect("/dashboard");
 }
@@ -63,6 +84,7 @@ export async function signup(
     };
   }
 
+  await setSessionMarker();
   revalidatePath("/", "layout");
   redirect("/dashboard");
 }
@@ -70,6 +92,10 @@ export async function signup(
 export async function logout(): Promise<void> {
   const supabase = await createClient();
   await supabase.auth.signOut();
+
+  const cookieStore = await cookies();
+  cookieStore.delete(SESSION_MARKER_COOKIE);
+
   revalidatePath("/", "layout");
   redirect("/login");
 }
