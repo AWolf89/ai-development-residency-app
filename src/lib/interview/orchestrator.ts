@@ -44,6 +44,7 @@ import type {
   InterviewState,
   LearningMomentDraft,
 } from "./types";
+import type { DuplicateCandidate } from "@/lib/dedupe/types";
 import type { Timeline, TimelineFile } from "./timeline";
 import type { InterviewSessionRow, InterviewTurnRow } from "./queries";
 
@@ -139,6 +140,15 @@ export type InterviewDeps = {
   ) => Promise<LearningMomentDraft | null>;
   /** The user's files for a project, used to draft the timeline (ADR-0021). */
   listProjectFiles: (projectId: string) => Promise<TimelineFile[]>;
+  /**
+   * Find existing claims that look like this draft (GF5, ADR-0029). Best-effort and OPTIONAL:
+   * when absent (or it returns none), the interview saves exactly as before — no dedupe gate.
+   * `excludeRecordId` drops the draft's own backing record on a resave.
+   */
+  findDuplicates?: (args: {
+    draft: CdmDraft;
+    excludeRecordId: string | null;
+  }) => Promise<DuplicateCandidate[]>;
   saveRecord: (args: {
     userId: string;
     draft: CdmDraft;
@@ -459,6 +469,43 @@ async function advance(
       }
       continue;
     }
+    if (state.status === "checking_duplicate") {
+      // Dedupe check (GF5, ADR-0029). Best-effort: no detector wired, or a detection failure,
+      // means "no duplicates" — the save proceeds exactly as before. The write never happens
+      // here; this state only retrieves and routes.
+      let candidates: DuplicateCandidate[] = [];
+      if (deps.findDuplicates) {
+        try {
+          candidates = await deps.findDuplicates({
+            draft: state.draft,
+            excludeRecordId: null,
+          });
+        } catch (err) {
+          console.error("duplicate check failed for interview draft", err);
+          candidates = [];
+        }
+      }
+      state =
+        candidates.length > 0
+          ? reduce(state, { type: "duplicates_found", candidates })
+          : reduce(state, { type: "no_duplicates" });
+      continue;
+    }
+    if (state.status === "linking") {
+      // Link to an existing claim (GF5): stamp the turn with the chosen record id and create NO
+      // new record. Idempotent (CLAUDE.md rule 7): skip if the turn already carries a record id.
+      const existing = ctx.currentTurnId
+        ? await deps.repo.getTurn(ctx.currentTurnId)
+        : null;
+      if (ctx.currentTurnId && !existing?.decision_record_id) {
+        await deps.repo.updateTurn(ctx.currentTurnId, {
+          decision_record_id: state.recordId,
+          status: "saved",
+        });
+      }
+      state = reduce(state, { type: "saved" });
+      continue;
+    }
     if (state.status === "saving") {
       // Idempotency (CLAUDE.md rule 7): never create a second decision record for a turn that
       // already has one. Covers a retry after a partial failure and a repeat/late accept whose
@@ -683,6 +730,43 @@ export async function acceptDraft(
 ): Promise<InterviewRunResult> {
   const { state, ctx } = await load(deps, params.sessionId, params.userId);
   const final = await advance(deps, ctx, reduce(state, { type: "accept" }));
+  return { sessionId: params.sessionId, state: final };
+}
+
+/**
+ * Link this answer to an EXISTING claim instead of saving a new record (GF5, ADR-0029). The user
+ * saw the near-duplicate and chose it, so from `awaiting_confirmation` we enter the dedupe gate
+ * and dispatch `link_existing` — the only edge into `linking`, where the orchestrator stamps the
+ * turn with the chosen record id and creates no new fragment. A no-op in any other state.
+ */
+export async function linkToExisting(
+  deps: InterviewDeps,
+  params: { sessionId: string; userId: string; recordId: string }
+): Promise<InterviewRunResult> {
+  const { state, ctx } = await load(deps, params.sessionId, params.userId);
+  if (state.status !== "awaiting_confirmation") {
+    return { sessionId: params.sessionId, state };
+  }
+  // Reconstruct the (prompt-only) dedupe gate from the confirmed draft, then dispatch the user's
+  // link choice so the write is reached only through the FSM's link_existing edge.
+  const gate: InterviewState = {
+    status: "awaiting_dedupe_decision",
+    question: state.question,
+    answer: state.answer,
+    draft: state.draft,
+    learningMoment: state.learningMoment,
+    candidates: [
+      { recordId: params.recordId, title: "", similarity: 0, score: 0 },
+    ],
+    questionBudget: state.questionBudget,
+    askedCount: state.askedCount,
+    failureCount: state.failureCount,
+  };
+  const final = await advance(
+    deps,
+    ctx,
+    reduce(gate, { type: "link_existing", recordId: params.recordId })
+  );
   return { sessionId: params.sessionId, state: final };
 }
 

@@ -41,6 +41,25 @@ export type ProposalPersistDeps = {
     recordId: string;
     fields: DecisionRecordFields;
   }): Promise<void>;
+  /**
+   * Attach the file's cited passage as evidence to an EXISTING record (GF5, ADR-0029) — a plain
+   * insert into `evidence_links`, so the existing claim gains this source. Unlike the record save's
+   * `setEvidenceLink` (which replaces), this adds a link and never creates a new record/claim.
+   */
+  linkEvidence(params: {
+    userId: string;
+    decisionRecordId: string;
+    fileId: string;
+    location: string;
+  }): Promise<void>;
+};
+
+/** A proposed duplicate the user chose to fold into an existing claim instead of creating anew. */
+export type ProposalLink = {
+  /** The existing record this file's passage is attached to. */
+  existingRecordId: string;
+  /** The cited passage in the file that backs the link. */
+  location: string;
 };
 
 export type PersistProposalParams = {
@@ -48,6 +67,8 @@ export type PersistProposalParams = {
   fileId: string;
   project: ProposedProject | null;
   records: ProposedRecord[];
+  /** Near-duplicates the user linked to existing claims instead of creating (GF5). */
+  links?: ProposalLink[];
 };
 
 /** Map a proposed project onto the `ProjectInput`-shaped payload `saveProject` validates. */
@@ -139,5 +160,19 @@ export async function persistProposal(
     }
   }
 
-  return { projectId, recordIds };
+  // GF5: fold each near-duplicate the user chose into its existing claim instead of creating a
+  // parallel fragment — attach this file's passage as evidence to that record. A link failure
+  // throws, like a record save, so nothing is reported as linked that was not.
+  const linkedRecordIds: string[] = [];
+  for (const link of params.links ?? []) {
+    await deps.linkEvidence({
+      userId: params.userId,
+      decisionRecordId: link.existingRecordId,
+      fileId: params.fileId,
+      location: link.location,
+    });
+    linkedRecordIds.push(link.existingRecordId);
+  }
+
+  return { projectId, recordIds, linkedRecordIds };
 }

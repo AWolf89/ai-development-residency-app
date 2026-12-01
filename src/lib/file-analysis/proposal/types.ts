@@ -143,6 +143,12 @@ const counters = {
 export const proposalResultSchema = z.object({
   projectId: z.string().nullable(),
   recordIds: z.array(z.string()),
+  /**
+   * Existing records a proposed duplicate was linked to instead of creating a new record (GF5,
+   * ADR-0029) — the file's passage was added as evidence to each. Optional so older payloads (and
+   * the FSM's `persisted` event) stay valid without it; `persistProposal` always sets it.
+   */
+  linkedRecordIds: z.array(z.string()).optional(),
 });
 export type ProposalResult = z.infer<typeof proposalResultSchema>;
 

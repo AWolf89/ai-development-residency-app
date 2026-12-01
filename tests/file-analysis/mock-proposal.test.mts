@@ -64,6 +64,12 @@ const RECORDS: ProposedRecord[] = [
 ];
 
 type IndexArg = { recordId: string; fields: { title: string } };
+type LinkArg = {
+  userId: string;
+  decisionRecordId: string;
+  fileId: string;
+  location: string;
+};
 type Counters = {
   projectSaves: number;
   recordSaves: number;
@@ -71,6 +77,8 @@ type Counters = {
   recordArgs: SaveDecisionRecordParams[];
   indexCalls: number;
   indexArgs: IndexArg[];
+  linkCalls: number;
+  linkArgs: LinkArg[];
 };
 
 function makeDeps(
@@ -86,6 +94,8 @@ function makeDeps(
     recordArgs: [],
     indexCalls: 0,
     indexArgs: [],
+    linkCalls: 0,
+    linkArgs: [],
   };
   const deps: ProposalPersistDeps = {
     async saveProject(params) {
@@ -107,6 +117,10 @@ function makeDeps(
       counters.indexArgs.push(params);
       if (opts.indexOk === false) throw new Error("index failed");
     },
+    async linkEvidence(params) {
+      counters.linkCalls++;
+      counters.linkArgs.push(params);
+    },
   };
   return { deps, counters };
 }
@@ -115,14 +129,18 @@ function makeDeps(
 async function runSideEffects(
   state: ProposalState,
   deps: ProposalPersistDeps,
-  userId = "user-1"
+  opts: {
+    userId?: string;
+    links?: { existingRecordId: string; location: string }[];
+  } = {}
 ) {
   if (state.status === "persisting") {
     return persistProposal(deps, {
-      userId,
+      userId: opts.userId ?? "user-1",
       fileId: state.fileId,
       project: state.project,
       records: state.records,
+      links: opts.links,
     });
   }
   return null;
@@ -261,6 +279,54 @@ async function main() {
     ok(
       counters.projectSaves === 0 && counters.recordSaves === 0,
       "re-approve after complete writes nothing"
+    );
+  }
+
+  // 6) GF5: a linked duplicate attaches the file passage to the existing record and creates
+  // NO new record for it; new records still save normally.
+  {
+    const { deps, counters } = makeDeps();
+    const persisting = reduce(review(), { type: "approve" });
+    // Keep the first record as a new save; fold the second into an existing claim.
+    const result = await runSideEffects(persisting, deps, {
+      links: [{ existingRecordId: "existing-7", location: "p. 5" }],
+    });
+    ok(
+      counters.recordSaves === RECORDS.length,
+      "linking does not change how many new records are saved"
+    );
+    ok(counters.linkCalls === 1, "the link attaches evidence exactly once");
+    ok(
+      counters.linkArgs[0].decisionRecordId === "existing-7" &&
+        counters.linkArgs[0].fileId === "file-1" &&
+        counters.linkArgs[0].location === "p. 5",
+      "the link carries the existing record, file, and cited passage"
+    );
+    ok(
+      result?.linkedRecordIds?.length === 1 &&
+        result.linkedRecordIds[0] === "existing-7",
+      "the result reports the linked record id"
+    );
+  }
+
+  // 7) GF5: a link-only approve (no new records) still attaches evidence and writes no record.
+  {
+    const { deps, counters } = makeDeps();
+    const persisting = reduce(
+      reduce(createProposal({ fileId: "file-9" }), {
+        type: "proposed",
+        project: null,
+        records: [],
+        questions: [],
+      }),
+      { type: "approve" }
+    );
+    await runSideEffects(persisting, deps, {
+      links: [{ existingRecordId: "existing-9", location: "slide 3" }],
+    });
+    ok(
+      counters.recordSaves === 0 && counters.linkCalls === 1,
+      "link-only approve writes no new record but attaches the evidence"
     );
   }
 
