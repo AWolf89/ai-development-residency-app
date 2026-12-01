@@ -5,6 +5,7 @@ import { supabaseSink } from "@/lib/llm/supabase-sink";
 import { fileProposal } from "@/lib/llm/prompts/file-proposal";
 import { saveProject } from "@/lib/projects/save";
 import { createSupabaseProjectRepository } from "@/lib/projects/repository";
+import { getProjects } from "@/lib/projects/queries";
 import { saveDecisionRecord } from "@/lib/decision-records/save";
 import { createSupabaseDecisionRecordRepository } from "@/lib/decision-records/repository";
 import { indexDecisionRecordEvidence } from "@/lib/decision-records/index-evidence";
@@ -79,6 +80,8 @@ export async function proposeFromFile(
 export async function approveProposal(params: {
   fileId: string;
   project: ProposedProject | null;
+  /** An existing project the user chose to attach the records to (card 33); mutually exclusive with `project`. */
+  existingProjectId?: string | null;
   records: ProposedRecord[];
   links?: ProposalLink[];
 }): Promise<ProposalResult> {
@@ -92,6 +95,12 @@ export async function approveProposal(params: {
     {
       saveProject: (p) => saveProject(projectRepo, p),
       saveDecisionRecord: (p) => saveDecisionRecord(recordRepo, p),
+      // card 33: existing projects (RLS-scoped) so a proposed project with a matching name reuses
+      // the existing row instead of inserting a duplicate.
+      listProjects: async () => {
+        const rows = await getProjects(supabase, userId);
+        return rows.map((r) => ({ id: r.id, name: r.name }));
+      },
       // GF4: make each saved record searchable, mirroring the manual-form and interview saves,
       // so new evidence reaches the Gap Check / Investigation requirement↔claim matching.
       indexEvidence: (args) => indexDecisionRecordEvidence(args),
@@ -111,6 +120,7 @@ export async function approveProposal(params: {
       userId,
       fileId: params.fileId,
       project: params.project,
+      existingProjectId: params.existingProjectId,
       records: params.records,
       links: params.links,
     }

@@ -97,6 +97,8 @@ export type ApproveResult =
 const approveInputSchema = z.object({
   fileId: z.string().min(1),
   project: proposedProjectSchema.nullable(),
+  /** An existing project the user chose to attach the records to (card 33); exclusive with `project`. */
+  existingProjectId: z.string().min(1).nullable().optional(),
   records: z.array(proposedRecordSchema),
   links: z
     .array(
@@ -112,6 +114,7 @@ const approveInputSchema = z.object({
 export async function approveProposalAction(input: {
   fileId: string;
   project: FileProposal["project"];
+  existingProjectId?: string | null;
   records: FileProposal["records"];
   links?: { existingRecordId: string; location: string }[];
 }): Promise<ApproveResult> {

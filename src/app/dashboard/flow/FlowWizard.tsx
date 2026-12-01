@@ -24,6 +24,7 @@ import type { InvestigationItem } from "@/lib/investigations/types";
 import type { FileReconciliation } from "@/lib/file-analysis/reconciliation/orchestrator";
 import type { FileProposal } from "@/lib/file-analysis/proposal/types";
 import type { ReviewFlag } from "@/lib/reviewer/types";
+import type { ProjectOption } from "@/components/ProjectPicker";
 import { activePanel, stepLabel, STEP_LABEL } from "@/lib/flow/presentation";
 import { brand, serifStack } from "@/theme-tokens";
 import StatusChip from "@/components/StatusChip";
@@ -42,6 +43,8 @@ type Props = {
   initialState: OrchestrationState;
   initialProposal: StepProposal | null;
   initialQueue: InvestigationItem[] | null;
+  /** The user's existing projects, forwarded to the propose step so it can attach to one (card 33). */
+  projects: ProjectOption[];
 };
 
 const PANEL_CARD_SX = {
@@ -86,6 +89,7 @@ export default function FlowWizard({
   initialState,
   initialProposal,
   initialQueue,
+  projects,
 }: Props) {
   const [state, setState] = useState<OrchestrationState>(initialState);
   const [proposal, setProposal] = useState<StepProposal | null>(
@@ -228,6 +232,7 @@ export default function FlowWizard({
           disabled={pending}
           onSaved={completeStep}
           onSkip={skipStep}
+          projects={projects}
         />
       ) : null}
 
@@ -305,6 +310,7 @@ function ReviewStepPanel({
   disabled,
   onSaved,
   onSkip,
+  projects,
 }: {
   step: StepKey;
   fileId: string;
@@ -314,6 +320,7 @@ function ReviewStepPanel({
   disabled: boolean;
   onSaved: () => void;
   onSkip: () => void;
+  projects: ProjectOption[];
 }) {
   // Use the orchestrator's already-computed proposal when it's in hand (fresh advance); on reopen
   // it's null and each component self-fetches its own pass.
@@ -350,6 +357,7 @@ function ReviewStepPanel({
             <ProposeRecordsDialog
               fileId={fileId}
               fileName={fileName}
+              projects={projects}
               onSaved={onSaved}
               triggerLabel="Review proposed records"
               initialProposal={payload ? (payload as FileProposal) : undefined}

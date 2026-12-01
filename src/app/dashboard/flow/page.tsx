@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getFiles } from "@/lib/files/queries";
 import { getRunAction, startRunAction } from "@/lib/orchestrator/actions";
 import { getFlowRunMeta } from "@/lib/flow/queries";
+import { getProjects } from "@/lib/projects/queries";
 import { serifStack } from "@/theme-tokens";
 import FlowStart from "./FlowStart";
 import FlowWizard from "./FlowWizard";
@@ -50,9 +51,10 @@ export default async function FlowPage({
   }
 
   if (run) {
-    const [result, meta] = await Promise.all([
+    const [result, meta, projectRows] = await Promise.all([
       getRunAction({ runId: run }),
       getFlowRunMeta(supabase, run),
+      getProjects(supabase, user.id),
     ]);
     if (meta) {
       return (
@@ -66,6 +68,7 @@ export default async function FlowPage({
             initialState={result.state}
             initialProposal={result.proposal}
             initialQueue={result.queue}
+            projects={projectRows.map((p) => ({ id: p.id, name: p.name }))}
           />
         </Box>
       );
