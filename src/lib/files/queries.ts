@@ -36,6 +36,8 @@ export type FileLinkedRecord = {
 export type FileDetail = {
   id: string;
   fileName: string;
+  mimeType: string | null;
+  storagePath: string;
   caption: string | null;
   projectId: string | null;
   sizeBytes: number | null;
@@ -54,7 +56,9 @@ export async function getFileDetail(
 ): Promise<FileDetail | null> {
   const { data: file } = await supabase
     .from("files")
-    .select("id, file_name, caption, project_id, size_bytes, created_at")
+    .select(
+      "id, file_name, mime_type, storage_path, caption, project_id, size_bytes, created_at"
+    )
     .eq("user_id", userId)
     .eq("id", fileId)
     .maybeSingle();
@@ -83,6 +87,8 @@ export async function getFileDetail(
   return {
     id: file.id as string,
     fileName: file.file_name as string,
+    mimeType: (file.mime_type as string | null) ?? null,
+    storagePath: file.storage_path as string,
     caption: (file.caption as string | null) ?? null,
     projectId: (file.project_id as string | null) ?? null,
     sizeBytes: (file.size_bytes as number | null) ?? null,

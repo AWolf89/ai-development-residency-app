@@ -33,6 +33,7 @@ export default defineConfig({
         "src/lib/**/validation.ts",
         "src/lib/files/mappers.ts",
         "src/lib/files/record.ts",
+        "src/lib/files/preview.ts",
         "src/lib/decision-records/mappers.ts",
         "src/lib/decision-records/save.ts",
         "src/lib/target-roles/extract.ts",
