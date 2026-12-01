@@ -36,6 +36,13 @@ type ServerClient = Awaited<ReturnType<typeof createClient>>;
 /** How many raw occupation rows to fetch before ranking/capping. */
 const OCCUPATION_FETCH_LIMIT = 50;
 
+/**
+ * How many O*NET name-substring candidates to fetch per requirement before the
+ * pure `matchOnet` step verifies a genuine match. A small bound keeps the query
+ * cheap while giving the matcher enough candidates to find a real one.
+ */
+const ONET_CANDIDATE_LIMIT = 25;
+
 /** Shortest prefix we run an occupation search for. */
 export const MIN_OCCUPATION_PREFIX = 2;
 
@@ -372,22 +379,28 @@ export function createSupabaseTargetRoleRepository(
       return (data ?? []) as FrameworkItem[];
     },
 
-    async searchOnet(requirement: string) {
+    async searchOnetCandidates(requirement: string) {
       const term = pickOnetSearchTerm(requirement);
       if (!term) {
-        return null;
+        return [];
       }
-      // ILIKE is accelerated by the pg_trgm GIN index on reference_items.name.
+      // Fetch a handful of name-substring candidates (ILIKE is accelerated by the
+      // pg_trgm GIN index on reference_items.name) and let the pure `matchOnet`
+      // step decide whether any is a genuine match — a substring hit alone is not
+      // a match (card #20). We return id + name so that decision can be made.
       const { data, error } = await supabase
         .from("reference_items")
-        .select("id")
+        .select("id, name")
         .eq("source", "onet")
         .ilike("name", `%${term}%`)
-        .limit(1);
+        .limit(ONET_CANDIDATE_LIMIT);
       if (error) {
         throw new Error(error.message);
       }
-      return data && data[0] ? { id: data[0].id as string } : null;
+      return (data ?? []).map((r) => ({
+        id: r.id as string,
+        name: (r.name as string) ?? "",
+      }));
     },
 
     async insertTargetRole(row: TargetRoleRow) {
