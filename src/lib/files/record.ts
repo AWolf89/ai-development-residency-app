@@ -27,6 +27,14 @@ export interface FileRepository {
   removeObject(storagePath: string): Promise<void>;
   /** Fetch a stored object's bytes (RLS-scoped). Used to extract text for indexing. */
   downloadObject(storagePath: string): Promise<Uint8Array>;
+  /**
+   * Mint a short-lived signed URL for a stored object (RLS-scoped), so the
+   * owner's browser can view or download it without the bucket being public.
+   */
+  createSignedUrl(
+    storagePath: string,
+    expiresInSeconds: number
+  ): Promise<string>;
   deleteFile(params: { id: string }): Promise<void>;
 }
 

@@ -48,6 +48,16 @@ export function createSupabaseFileRepository(
       return new Uint8Array(await data.arrayBuffer());
     },
 
+    async createSignedUrl(storagePath: string, expiresInSeconds: number) {
+      const { data, error } = await supabase.storage
+        .from(BUCKET)
+        .createSignedUrl(storagePath, expiresInSeconds);
+      if (error || !data?.signedUrl) {
+        throw new Error(error?.message ?? "Could not open that file.");
+      }
+      return data.signedUrl;
+    },
+
     async deleteFile({ id }) {
       // Look up the row first (RLS-scoped) to get its storage key. Remove the
       // object before the row so a crash never leaves a row pointing at nothing.

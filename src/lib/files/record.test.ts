@@ -8,6 +8,7 @@ function makeRepo(overrides: Partial<FileRepository> = {}): FileRepository {
     insertFile: vi.fn(async () => ({ id: "file-1" })),
     removeObject: vi.fn(async () => {}),
     downloadObject: vi.fn(async () => new Uint8Array()),
+    createSignedUrl: vi.fn(async () => "https://signed.example/url"),
     deleteFile: vi.fn(async () => {}),
     ...overrides,
   };
