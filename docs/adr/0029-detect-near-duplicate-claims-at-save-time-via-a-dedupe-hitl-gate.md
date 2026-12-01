@@ -36,18 +36,18 @@ applied this a second time). Any dedupe step must obey the same rule and must ne
 
 ## Considered Options
 
-* **A — Shared pure matcher + a new isolated dedupe gate in each FSM** (mirrors ADR-0025)
-* **B — Auto-merge near-duplicates server-side** (no gate)
-* **C — Detect only in the interview path** (ignore the propose path)
-* **D — Post-hoc dedupe sweep** over saved claims instead of a save-time gate
-* **E — Full field-level merge** of the two narratives as the MVP action
+* A — Shared pure matcher plus a new isolated dedupe gate in each FSM
+* B — Auto-merge near-duplicates server-side (no gate)
+* C — Detect only in the interview path (ignore the propose path)
+* D — Post-hoc dedupe sweep over saved claims instead of a save-time gate
+* E — Full field-level merge of the two narratives as the MVP action
 
 ## Decision Outcome
 
-Chosen option: **A — a shared pure matcher plus a new isolated dedupe gate in each FSM**,
-because it stops fragmentation at the moment it is created, keeps the one detector honest across
-both paths, and re-uses the HITL-isolation proof the app already relies on rather than inventing
-a parallel mechanism.
+Chosen option: "A — Shared pure matcher plus a new isolated dedupe gate in each FSM", because
+it stops fragmentation at the moment it is created, keeps the one detector honest across both
+paths, and re-uses the HITL-isolation proof the app already relies on rather than inventing a
+parallel mechanism.
 
 1. **Detection (pure, shared).** A new `src/lib/dedupe/` module exposes `candidateQuery(draft)`
    and `pickNearDuplicates(draft, hits)`. The orchestrator retrieves with the existing
@@ -103,14 +103,18 @@ a parallel mechanism.
 
 ### Consequences
 
-* Good: one capability stays one claim; the fix lives where the data is written; one audited
-  detector; the HITL-isolation proof now covers the dedupe write too.
-* Good: reuses retrieval already paid for; no new infrastructure; both paths behave identically.
-* Bad / accepted: two FSMs change (additive states + re-proven invariant); a conservative
-  threshold will miss some looser duplicates at first (tunable via one named constant and the
-  eval set); "merge two narratives" still is not possible — only "link".
-* Neutral: a false positive costs the user one extra click ("Save as new"); the gate suggests,
-  never blocks.
+* Good, because one capability stays one claim: the fix lives where the data is written, there is
+  one audited detector, and the HITL-isolation proof now covers the dedupe write too.
+* Good, because it reuses retrieval already paid for — no new infrastructure — and both save paths
+  behave identically.
+* Bad, because the interview FSM grows three states and re-proves its invariant, so the app's most
+  safety-critical machine is larger and must be re-audited.
+* Bad, because a conservative threshold will miss some looser duplicates at first; accepted as the
+  safe default, tunable via one named constant against the eval set.
+* Bad, because "merge two narratives" is still not possible — only "link"; full field-level merge
+  is deferred to a follow-up.
+* Neutral, because a false positive costs the user one extra click ("Save as new"); the gate
+  suggests, never blocks.
 
 ## Rules & specs touched
 
