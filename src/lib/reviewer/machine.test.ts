@@ -75,8 +75,17 @@ describe("reduce — the review loop", () => {
   });
 
   it("accumulates flags across review passes and reaches the gate at the budget", () => {
-    const f1 = flag({ dimension: "support", message: "a" });
-    const f2 = flag({ dimension: "accuracy", message: "b" });
+    // Distinct spans so accumulation (not the GF6 gate de-dup) is what is under test.
+    const f1 = flag({
+      dimension: "support",
+      targetField: "decision",
+      message: "a",
+    });
+    const f2 = flag({
+      dimension: "accuracy",
+      targetField: "outcome",
+      message: "b",
+    });
     const s = drive(
       [
         { type: "plan_ready" },
@@ -92,6 +101,46 @@ describe("reduce — the review loop", () => {
       s.status === "awaiting_review" && s.flags.map((f) => f.message)
     ).toEqual(["a", "b"]);
     expect(s.checksDone).toBe(4);
+  });
+
+  it("de-duplicates near-duplicate flags only at the gate (GF6, card #23)", () => {
+    // One phrase (the `decision` span) draws both an unsupported and an overstatement flag.
+    const unsupported = flag({
+      dimension: "support",
+      severity: "caution",
+      targetField: "decision",
+      message: "Unsupported claim.",
+    });
+    const overstatement = flag({
+      dimension: "accuracy",
+      severity: "serious",
+      targetField: "decision",
+      message: "Possible overstatement.",
+    });
+    const distinct = flag({
+      dimension: "specificity",
+      severity: "caution",
+      targetField: "outcome",
+      message: "Too vague.",
+    });
+    const s = drive(
+      [
+        { type: "plan_ready" },
+        { type: "flags_ready", flags: [unsupported] },
+        { type: "flags_ready", flags: [overstatement] },
+        { type: "flags_ready", flags: [distinct] },
+        { type: "flags_ready", flags: [] },
+      ],
+      { checkBudget: 4 }
+    );
+    expect(s.status).toBe("awaiting_review");
+    // The pair collapses to the strongest; the distinct finding is preserved.
+    expect(
+      s.status === "awaiting_review" && s.flags.map((f) => f.message)
+    ).toEqual(["Possible overstatement.", "Too vague."]);
+    expect(s.status === "awaiting_review" && s.flags[0].severity).toBe(
+      "serious"
+    );
   });
 
   it("stops at the budget even with fewer dimensions configured", () => {

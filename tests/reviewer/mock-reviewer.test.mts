@@ -51,12 +51,21 @@ const noEvidence = {
   sources: [],
 };
 
-// One model flag per dimension: accuracy cites real evidence (kept); the rest carry no citation.
+// One model flag per dimension, each on a DISTINCT span so all four survive the GF6 gate de-dup
+// (the dedupe only collapses same-span + same-issue flags). Accuracy cites real evidence (kept);
+// the rest carry no citation.
+const TARGET_FOR_DIMENSION: Record<ReviewDimension, ModelFlag["targetField"]> =
+  {
+    support: "situation",
+    accuracy: "outcome",
+    specificity: "decision",
+    completeness: "title",
+  };
 function modelFlagsFor(dimension: ReviewDimension): ModelFlag[] {
   return [
     {
       severity: "caution",
-      targetField: "outcome",
+      targetField: TARGET_FOR_DIMENSION[dimension],
       message: `${dimension} issue`,
       citations:
         dimension === "accuracy" ? [{ source: "file", id: "report.pdf" }] : [],

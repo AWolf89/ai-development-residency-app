@@ -13,6 +13,7 @@
  *     of retrying without end.
  */
 import { REVIEW_DIMENSIONS } from "./types";
+import { dedupeFlags } from "./dedupe";
 import type {
   FlagSeverity,
   ReviewEvent,
@@ -47,10 +48,15 @@ export function budgetReached(state: Counters): boolean {
   return state.checksDone >= state.checkBudget;
 }
 
-/** After a pass, either run the next dimension or move to the user gate when the budget is spent. */
+/**
+ * After a pass, either run the next dimension or move to the user gate when the budget is spent.
+ * The flags are de-duplicated ONLY at the gate (GF6, card #23): once the pass is complete the user
+ * should see one strongest flag per span+issue, while the intermediate `reviewing` states keep the
+ * raw per-dimension accumulation so progress and the circuit breaker are unaffected.
+ */
 function continueOrAwait(c: Counters, flags: ReviewFlag[]): ReviewState {
   return budgetReached(c)
-    ? { status: "awaiting_review", flags, ...c }
+    ? { status: "awaiting_review", flags: dedupeFlags(flags), ...c }
     : { status: "reviewing", flags, ...c };
 }
 
