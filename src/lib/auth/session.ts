@@ -57,6 +57,24 @@ export function isSessionExpired(
 }
 
 /**
+ * Public auth-flow routes where the session policy must NOT force a re-auth:
+ * the sign-in/up pages and the password-reset funnel. A recovery session can
+ * carry a stale `last_sign_in_at`, so enforcing the cap here would bounce the
+ * user out of the very flow meant to get them back in. The app's protected
+ * areas are unaffected.
+ */
+const AUTH_FLOW_PATHS = new Set([
+  "/login",
+  "/signup",
+  "/forgot-password",
+  "/reset-password",
+]);
+
+export function isAuthFlowPath(pathname: string): boolean {
+  return AUTH_FLOW_PATHS.has(pathname) || pathname.startsWith("/auth/");
+}
+
+/**
  * Whether the middleware should sign the user out and send them to /login.
  * Call only when Supabase reports a signed-in user. Two triggers: the browser
  * was closed (marker gone) or the absolute cap has elapsed.

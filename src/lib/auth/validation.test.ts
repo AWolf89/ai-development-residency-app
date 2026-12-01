@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { validateCredentials, MIN_PASSWORD_LENGTH } from "./validation";
+import {
+  validateCredentials,
+  validatePassword,
+  MIN_PASSWORD_LENGTH,
+} from "./validation";
 
 // Pure-logic unit tests (Humble Object): no network, no framework, canned inputs.
 // Covers every branch of validateCredentials.
@@ -55,6 +59,35 @@ describe("validateCredentials", () => {
     const short = "a".repeat(MIN_PASSWORD_LENGTH - 1);
     const result = validateCredentials(validEmail, short);
     expect(result).toEqual({
+      ok: false,
+      error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`,
+    });
+  });
+});
+
+describe("validatePassword", () => {
+  it("accepts a long-enough password", () => {
+    const password = "a".repeat(MIN_PASSWORD_LENGTH);
+    expect(validatePassword(password)).toEqual({ ok: true, value: password });
+  });
+
+  it("rejects a non-string", () => {
+    expect(validatePassword(undefined)).toEqual({
+      ok: false,
+      error: "Enter a new password.",
+    });
+  });
+
+  it("rejects an empty password", () => {
+    expect(validatePassword("")).toEqual({
+      ok: false,
+      error: "Enter a new password.",
+    });
+  });
+
+  it("rejects a password shorter than the minimum length", () => {
+    const short = "a".repeat(MIN_PASSWORD_LENGTH - 1);
+    expect(validatePassword(short)).toEqual({
       ok: false,
       error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`,
     });
