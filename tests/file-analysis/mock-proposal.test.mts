@@ -121,6 +121,10 @@ function makeDeps(
       counters.linkCalls++;
       counters.linkArgs.push(params);
     },
+    // card 33: no existing projects by default, so a proposed project is still inserted here.
+    async listProjects() {
+      return [];
+    },
   };
   return { deps, counters };
 }

@@ -17,6 +17,10 @@ import type {
   SaveResult,
 } from "@/lib/decision-records/save";
 import type { DecisionRecordFields } from "@/lib/decision-records/evidence-text";
+import {
+  findMatchingProjectId,
+  type ProjectNameRef,
+} from "@/lib/projects/match";
 import type { ProposalResult, ProposedProject, ProposedRecord } from "./types";
 
 /** A persist failure (validation or a repository error). Commands throw; they don't return codes. */
@@ -31,6 +35,13 @@ export class ProposalPersistError extends Error {
 export type ProposalPersistDeps = {
   saveProject(params: SaveProjectParams): Promise<SaveProjectResult>;
   saveDecisionRecord(params: SaveDecisionRecordParams): Promise<SaveResult>;
+  /**
+   * List the user's existing projects (id + name) so a proposed project with the same name is
+   * reused instead of inserted (card 33 — stop duplicate projects). Injected like the save seams;
+   * the orchestrator binds the real RLS-scoped query, tests a fake. Called only when a NEW project
+   * is proposed (not when the user picked an existing one).
+   */
+  listProjects(): Promise<ProjectNameRef[]>;
   /**
    * Index a saved record as searchable evidence so the Gap Check and Investigation can retrieve it
    * (GF4). Injected like the save seams; the orchestrator binds the real per-user indexer. Called
@@ -66,6 +77,12 @@ export type PersistProposalParams = {
   userId: string;
   fileId: string;
   project: ProposedProject | null;
+  /**
+   * The id of an EXISTING project the user chose to attach the records to (card 33). When set, the
+   * records are stamped with this id and no project is created or modified — the existing project is
+   * left untouched. `project` must be null in this case; if both are given, the existing id wins.
+   */
+  existingProjectId?: string | null;
   records: ProposedRecord[];
   /** Near-duplicates the user linked to existing claims instead of creating (GF5). */
   links?: ProposalLink[];
@@ -125,15 +142,30 @@ export async function persistProposal(
 ): Promise<ProposalResult> {
   let projectId: string | null = null;
 
-  if (params.project) {
-    const result = await deps.saveProject({
-      userId: params.userId,
-      input: projectInput(params.project),
-    });
-    if (!result.ok) {
-      throw new ProposalPersistError(result.error);
+  if (params.existingProjectId) {
+    // The user attached the records to a project they already have. Reuse its id as-is and never
+    // write to the project — editing it here would clobber the user's own project details.
+    projectId = params.existingProjectId;
+  } else if (params.project) {
+    // A new project was proposed. Safety net (card 33): if its name matches an existing project,
+    // reuse that one instead of inserting a duplicate — so a re-typed or re-uploaded project never
+    // forks a second row. Only insert when nothing matches.
+    const existing = findMatchingProjectId(
+      params.project.name,
+      await deps.listProjects()
+    );
+    if (existing) {
+      projectId = existing;
+    } else {
+      const result = await deps.saveProject({
+        userId: params.userId,
+        input: projectInput(params.project),
+      });
+      if (!result.ok) {
+        throw new ProposalPersistError(result.error);
+      }
+      projectId = result.projectId;
     }
-    projectId = result.projectId;
   }
 
   const recordIds: string[] = [];

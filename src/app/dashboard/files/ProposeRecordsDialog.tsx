@@ -11,7 +11,11 @@ import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import Divider from "@mui/material/Divider";
+import FormControl from "@mui/material/FormControl";
 import FormControlLabel from "@mui/material/FormControlLabel";
+import InputLabel from "@mui/material/InputLabel";
+import MenuItem from "@mui/material/MenuItem";
+import Select from "@mui/material/Select";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
@@ -26,6 +30,8 @@ import {
   newQuestions,
 } from "@/lib/file-analysis/proposal/machine";
 import { contributionLabel } from "@/lib/provenance/types";
+import { findMatchingProjectId } from "@/lib/projects/match";
+import type { ProjectOption } from "@/components/ProjectPicker";
 import { brand } from "@/theme-tokens";
 import type {
   ClarificationDimension,
@@ -38,9 +44,19 @@ import type { DuplicateCandidate } from "@/lib/dedupe/types";
 
 type Phase = "questions" | "review" | "error";
 
+// Sentinel values for the project selector (card 33). A real project id is anything else.
+const CREATE_NEW = "__new__";
+const NO_PROJECT = "__none__";
+
 type Props = {
   fileId: string;
   fileName: string;
+  /**
+   * The user's existing projects, so a proposed project can be attached to one of them instead of
+   * always creating a new row (card 33 — stop duplicate projects). Optional; when omitted the
+   * selector offers only "Create new" / "No project" (e.g. the flow wizard that doesn't pass it).
+   */
+  projects?: ProjectOption[];
   disabled?: boolean;
   onSaved: (summary: {
     fileName: string;
@@ -70,12 +86,14 @@ type Props = {
 export default function ProposeRecordsDialog({
   fileId,
   fileName,
+  projects = [],
   disabled,
   onSaved,
   initialProposal,
   triggerLabel,
 }: Props) {
   const titleId = useId();
+  const projectSelectId = useId();
 
   const [open, setOpen] = useState(false);
   const [loading, startLoading] = useTransition();
@@ -84,7 +102,9 @@ export default function ProposeRecordsDialog({
   const [error, setError] = useState<string | null>(null);
 
   const [project, setProject] = useState<ProposedProject | null>(null);
-  const [includeProject, setIncludeProject] = useState(true);
+  // The project selector's value (card 33): a real project id (attach to existing), CREATE_NEW
+  // (create the proposed project), or NO_PROJECT (save records without one).
+  const [projectChoice, setProjectChoice] = useState<string>(CREATE_NEW);
   const [records, setRecords] = useState<ProposedRecord[]>([]);
   const [included, setIncluded] = useState<Set<number>>(new Set());
   const [dropped, setDropped] = useState(0);
@@ -126,7 +146,13 @@ export default function ProposeRecordsDialog({
     droppedRecords: number;
   }) {
     setProject(res.project);
-    setIncludeProject(res.project !== null);
+    // card 33: default the selector to an existing project whose name matches the proposal, so the
+    // same project is reused instead of a near-duplicate being typed. Otherwise offer to create the
+    // proposed project (if one was found) or save without a project.
+    const matchedId = res.project
+      ? findMatchingProjectId(res.project.name, projects)
+      : null;
+    setProjectChoice(matchedId ?? (res.project ? CREATE_NEW : NO_PROJECT));
     setRecords(res.records);
     setIncluded(new Set(res.records.map((_, i) => i)));
     setDropped(res.droppedRecords);
@@ -194,6 +220,7 @@ export default function ProposeRecordsDialog({
   function openAndPropose() {
     setError(null);
     setProject(null);
+    setProjectChoice(CREATE_NEW);
     setRecords([]);
     setIncluded(new Set());
     setDropped(0);
@@ -258,10 +285,16 @@ export default function ProposeRecordsDialog({
   }
 
   function approve() {
+    // card 33: the selector decides where the records attach. A real id attaches to that existing
+    // project (never creating one); CREATE_NEW persists the proposed project (the server still
+    // reuses a same-named one); NO_PROJECT saves the records with no project.
+    const attachToExisting =
+      projectChoice !== CREATE_NEW && projectChoice !== NO_PROJECT;
     const chosenProject =
-      includeProject && project
+      projectChoice === CREATE_NEW && project
         ? { ...project, name: project.name.trim() }
         : null;
+    const existingProjectId = attachToExisting ? projectChoice : null;
     // Split the included records: those folded into an existing claim become links (the file's
     // passage is attached to that record, no new fragment); the rest are created as new records.
     const chosenRecords: ProposedRecord[] = [];
@@ -278,6 +311,7 @@ export default function ProposeRecordsDialog({
       const res = await approveProposalAction({
         fileId,
         project: chosenProject,
+        existingProjectId,
         records: chosenRecords,
         links,
       });
@@ -295,7 +329,10 @@ export default function ProposeRecordsDialog({
     });
   }
 
-  const nothingSelected = (!includeProject || !project) && included.size === 0;
+  // Something is saved when a record is kept or a NEW project is created. Attaching to an existing
+  // project with no records saves nothing (the server guards this too), so Approve stays disabled.
+  const creatingNewProject = projectChoice === CREATE_NEW && project !== null;
+  const nothingSelected = included.size === 0 && !creatingNewProject;
 
   return (
     <>
@@ -388,52 +425,79 @@ export default function ProposeRecordsDialog({
                 record, then approve.
               </Typography>
 
-              {/* Project */}
-              {project ? (
-                <Box component="fieldset" sx={{ border: 0, m: 0, p: 0 }}>
-                  <FormControlLabel
-                    control={
-                      <Checkbox
-                        checked={includeProject}
-                        onChange={(e) => setIncludeProject(e.target.checked)}
+              {/* Project (card 33): attach to an existing project, create the proposed one, or none. */}
+              {project || projects.length > 0 ? (
+                <Stack spacing={1.5}>
+                  <Typography variant="subtitle2">Project</Typography>
+                  {project ? (
+                    <Typography variant="caption" color="text.secondary">
+                      This file looks like it belongs to{" "}
+                      <strong>{project.name}</strong>. Attach the records to one
+                      of your existing projects to avoid a duplicate, or create
+                      it new.
+                    </Typography>
+                  ) : null}
+                  <FormControl fullWidth size="small">
+                    <InputLabel id={projectSelectId}>Project</InputLabel>
+                    <Select
+                      labelId={projectSelectId}
+                      label="Project"
+                      value={projectChoice}
+                      onChange={(e) => setProjectChoice(e.target.value)}
+                    >
+                      {projects.map((p) => (
+                        <MenuItem key={p.id} value={p.id}>
+                          {p.name}
+                        </MenuItem>
+                      ))}
+                      {project ? (
+                        <MenuItem value={CREATE_NEW}>
+                          Create new project
+                        </MenuItem>
+                      ) : null}
+                      <MenuItem value={NO_PROJECT}>No project</MenuItem>
+                    </Select>
+                  </FormControl>
+
+                  {creatingNewProject && project ? (
+                    <Stack spacing={1.5}>
+                      <TextField
+                        label="Project name"
+                        value={project.name}
+                        onChange={(e) =>
+                          setProject((p) =>
+                            p ? { ...p, name: e.target.value } : p
+                          )
+                        }
+                        fullWidth
+                        size="small"
                       />
-                    }
-                    label={
-                      <Typography component="legend" variant="subtitle2">
-                        Proposed project
-                      </Typography>
-                    }
-                  />
-                  <Stack
-                    spacing={1.5}
-                    sx={{ pl: 4, opacity: includeProject ? 1 : 0.5 }}
-                  >
-                    <TextField
-                      label="Project name"
-                      value={project.name}
-                      onChange={(e) =>
-                        setProject((p) =>
-                          p ? { ...p, name: e.target.value } : p
-                        )
-                      }
-                      disabled={!includeProject}
-                      fullWidth
-                      size="small"
-                    />
-                    <TextField
-                      label="Organisation (optional)"
-                      value={project.organisation ?? ""}
-                      onChange={(e) =>
-                        setProject((p) =>
-                          p ? { ...p, organisation: e.target.value || null } : p
-                        )
-                      }
-                      disabled={!includeProject}
-                      fullWidth
-                      size="small"
-                    />
-                  </Stack>
-                </Box>
+                      <TextField
+                        label="Organisation (optional)"
+                        value={project.organisation ?? ""}
+                        onChange={(e) =>
+                          setProject((p) =>
+                            p
+                              ? { ...p, organisation: e.target.value || null }
+                              : p
+                          )
+                        }
+                        fullWidth
+                        size="small"
+                      />
+                    </Stack>
+                  ) : projectChoice === NO_PROJECT ? (
+                    <Typography variant="caption" color="text.secondary">
+                      The records below will be saved without a project. You can
+                      assign one later.
+                    </Typography>
+                  ) : (
+                    <Typography variant="caption" color="text.secondary">
+                      The records below will be added to this project. Its
+                      details won’t be changed.
+                    </Typography>
+                  )}
+                </Stack>
               ) : (
                 <Alert severity="info" role="status">
                   No single project was clear from this file, so the records

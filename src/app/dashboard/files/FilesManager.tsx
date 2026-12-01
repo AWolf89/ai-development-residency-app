@@ -28,6 +28,7 @@ import {
 } from "@/lib/files/validation";
 import type { FileView } from "@/lib/files/mappers";
 import type { FileTagView } from "@/lib/file-analysis/queries";
+import type { ProjectOption } from "@/components/ProjectPicker";
 import FileAnalyzeDialog from "./FileAnalyzeDialog";
 import ProposeRecordsDialog from "./ProposeRecordsDialog";
 import ReconcileDialog from "./ReconcileDialog";
@@ -62,6 +63,8 @@ type FilesManagerProps = {
   files: FileView[];
   tagsByFile: Record<string, FileTagView[]>;
   needsReviewIds: string[];
+  /** The user's existing projects, forwarded to Propose records so it can attach to one (card 33). */
+  projects: ProjectOption[];
 };
 
 export default function FilesManager({
@@ -69,6 +72,7 @@ export default function FilesManager({
   files,
   tagsByFile,
   needsReviewIds,
+  projects,
 }: FilesManagerProps) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -297,6 +301,7 @@ export default function FilesManager({
                         <ProposeRecordsDialog
                           fileId={file.id}
                           fileName={file.name}
+                          projects={projects}
                           disabled={uploading}
                           onSaved={({ fileName, projectId, records }) => {
                             const parts: string[] = [];
