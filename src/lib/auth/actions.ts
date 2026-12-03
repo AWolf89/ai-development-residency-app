@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { validateCredentials, validatePassword } from "@/lib/auth/validation";
 import { setSessionMarker, clearSessionMarker } from "@/lib/auth/marker";
+import { buildOAuthRedirectTo } from "@/lib/auth/oauth";
 
 /**
  * Result shape returned to a form via `useActionState`.
@@ -69,6 +70,41 @@ export async function signup(
   await setSessionMarker();
   revalidatePath("/", "layout");
   redirect("/dashboard");
+}
+
+/**
+ * Start Google OAuth sign-in (ADR-0031). Supabase builds the provider
+ * authorization URL (PKCE); we redirect the browser to it. Google returns the
+ * user to our shared /auth/callback route, which exchanges the code and sets the
+ * ADR-0030 session marker — so a Google session gets the same marker + 12h cap
+ * as email/password, with no second callback. The Google client secret lives
+ * only in the Supabase dashboard, never in this repo.
+ *
+ * Always redirects: to the Google URL on success, or back to /login with a
+ * known error code on any failure. The redirect-target building lives in the
+ * pure `buildOAuthRedirectTo` helper; this action is the thin wrapper.
+ */
+export async function signInWithGoogle(): Promise<void> {
+  const headerStore = await headers();
+  const redirectTo = buildOAuthRedirectTo({
+    host: headerStore.get("host"),
+    proto: headerStore.get("x-forwarded-proto"),
+  });
+  if (!redirectTo) {
+    // No host header → cannot build an absolute callback URL. Fail safe.
+    redirect("/login?error=oauth_failed");
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider: "google",
+    options: { redirectTo },
+  });
+  if (error || !data.url) {
+    redirect("/login?error=oauth_failed");
+  }
+
+  redirect(data.url);
 }
 
 export async function logout(): Promise<void> {

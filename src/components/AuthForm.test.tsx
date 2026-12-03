@@ -8,6 +8,7 @@ import type { AuthState } from "@/lib/auth/actions";
 // tests exercise the rendered props (not submission), so no Server Action or
 // Supabase import is pulled into jsdom.
 const noopAction = async (): Promise<AuthState> => ({});
+const noopOAuthAction = async (): Promise<void> => {};
 
 const base = {
   action: noopAction,
@@ -40,5 +41,19 @@ describe("AuthForm", () => {
   it("renders a redirect notice passed via initialNotice", () => {
     render(<AuthForm {...base} initialNotice="Password updated." />);
     expect(screen.getByText("Password updated.")).toBeTruthy();
+  });
+
+  it("renders a Continue with Google button when oauthAction is set", () => {
+    render(<AuthForm {...base} oauthAction={noopOAuthAction} />);
+    expect(
+      screen.getByRole("button", { name: /continue with google/i })
+    ).toBeTruthy();
+  });
+
+  it("omits the Google button when oauthAction is not set", () => {
+    render(<AuthForm {...base} />);
+    expect(
+      screen.queryByRole("button", { name: /continue with google/i })
+    ).toBeNull();
   });
 });

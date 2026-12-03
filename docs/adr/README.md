@@ -37,3 +37,7 @@ This folder records the important technical decisions for this project: what we 
 | [0025](0025-propose-learning-moments-from-the-interview-via-a-second-hitl-gate.md) | Propose learning moments from the interview via a second HITL gate | accepted |
 | [0026](0026-compose-the-agents-with-a-thin-supervisor-fsm-over-existing-entry-points.md) | Compose the agents with a thin supervisor FSM over existing entry points | accepted |
 | [0027](0027-simplify-the-dashboard-navigation-into-four-primary-sections.md) | Simplify the dashboard navigation into four primary sections | accepted |
+| [0028](0028-resolve-a-target-role-to-its-framework-job-function-for-the-overview.md) | Resolve a target role to its framework job-function for the role overview | accepted |
+| [0029](0029-detect-near-duplicate-claims-at-save-time-via-a-dedupe-hitl-gate.md) | Detect near-duplicate claims at save time via a dedupe HITL gate | proposed |
+| [0030](0030-scope-sessions-with-a-sign-in-marker-cookie-and-a-12h-absolute-cap.md) | Scope sessions with a per-sign-in marker cookie and a 12-hour absolute cap | accepted |
+| [0031](0031-add-continue-with-google-oauth-sign-in-alongside-email-and-p.md) | Add Continue with Google OAuth sign-in alongside email and password | accepted |
