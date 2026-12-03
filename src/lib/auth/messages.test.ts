@@ -5,6 +5,7 @@ describe("auth redirect messages", () => {
   it("resolves known error and notice codes to fixed text", () => {
     expect(authErrorMessage("expired_link")).toMatch(/invalid or has expired/i);
     expect(authErrorMessage("invalid_reset")).toMatch(/reset link/i);
+    expect(authErrorMessage("oauth_failed")).toMatch(/google sign-in/i);
     expect(authNoticeMessage("password_updated")).toMatch(/log in/i);
   });
 

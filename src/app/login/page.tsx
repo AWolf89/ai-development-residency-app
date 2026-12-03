@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import AuthForm from "@/components/AuthForm";
-import { login } from "@/lib/auth/actions";
+import { login, signInWithGoogle } from "@/lib/auth/actions";
 import { authErrorMessage, authNoticeMessage } from "@/lib/auth/messages";
 import { STATIC_TITLES } from "@/lib/metadata/titles";
 
@@ -22,6 +22,7 @@ export default async function LoginPage({
       altHref="/signup"
       altLinkLabel="Sign up"
       forgotHref="/forgot-password"
+      oauthAction={signInWithGoogle}
       initialError={authErrorMessage(error)}
       initialNotice={authNoticeMessage(notice)}
     />

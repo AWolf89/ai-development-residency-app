@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import AuthForm from "@/components/AuthForm";
-import { signup } from "@/lib/auth/actions";
+import { signup, signInWithGoogle } from "@/lib/auth/actions";
 import { STATIC_TITLES } from "@/lib/metadata/titles";
 
 export const metadata: Metadata = { title: STATIC_TITLES.signup };
@@ -14,6 +14,7 @@ export default function SignupPage() {
       altText="Already have an account?"
       altHref="/login"
       altLinkLabel="Log in"
+      oauthAction={signInWithGoogle}
     />
   );
 }

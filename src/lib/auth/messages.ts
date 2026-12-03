@@ -13,6 +13,8 @@ const ERROR_MESSAGES: Record<string, string> = {
     "That sign-in link is invalid or has expired. Please request a new one.",
   invalid_reset:
     "Your reset link is invalid or has expired. Request a new one.",
+  oauth_failed:
+    "We couldn't start Google sign-in. Please try again, or use your email and password.",
 };
 
 const NOTICE_MESSAGES: Record<string, string> = {

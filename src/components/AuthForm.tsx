@@ -2,10 +2,12 @@
 
 import { useActionState } from "react";
 import NextLink from "next/link";
+import GoogleIcon from "@mui/icons-material/Google";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Container from "@mui/material/Container";
+import Divider from "@mui/material/Divider";
 import Link from "@mui/material/Link";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
@@ -16,6 +18,9 @@ type AuthAction = (
   prevState: AuthState | undefined,
   formData: FormData
 ) => Promise<AuthState>;
+
+/** A side-effect-only action for the Google button (always redirects). */
+type OAuthAction = () => Promise<void>;
 
 type AuthFormProps = {
   action: AuthAction;
@@ -30,6 +35,12 @@ type AuthFormProps = {
   initialNotice?: string;
   /** When set, render a "Forgot password?" link to this href. */
   forgotHref?: string;
+  /**
+   * When set, render a "Continue with Google" button that submits to this
+   * Server Action (ADR-0031). The button lives in its own form, since it must
+   * not be nested inside the email/password form.
+   */
+  oauthAction?: OAuthAction;
 };
 
 export default function AuthForm({
@@ -42,6 +53,7 @@ export default function AuthForm({
   initialError,
   initialNotice,
   forgotHref,
+  oauthAction,
 }: AuthFormProps) {
   const [state, formAction, pending] = useActionState(action, undefined);
   const errorMessage = state?.error ?? initialError;
@@ -49,62 +61,89 @@ export default function AuthForm({
 
   return (
     <Container maxWidth="xs" sx={{ py: 10 }}>
-      <Box component="form" action={formAction}>
-        <Stack spacing={3}>
-          <Typography variant="h4" component="h1">
-            {title}
-          </Typography>
+      <Stack spacing={3}>
+        <Typography variant="h4" component="h1">
+          {title}
+        </Typography>
 
-          {errorMessage ? <Alert severity="error">{errorMessage}</Alert> : null}
-          {noticeMessage ? (
-            <Alert severity="success">{noticeMessage}</Alert>
-          ) : null}
+        {errorMessage ? <Alert severity="error">{errorMessage}</Alert> : null}
+        {noticeMessage ? (
+          <Alert severity="success">{noticeMessage}</Alert>
+        ) : null}
 
-          <TextField
-            name="email"
-            type="email"
-            label="Email"
-            autoComplete="email"
-            required
-            fullWidth
-          />
-          <TextField
-            name="password"
-            type="password"
-            label="Password"
-            autoComplete="current-password"
-            required
-            fullWidth
-          />
+        <Box component="form" action={formAction}>
+          <Stack spacing={3}>
+            <TextField
+              name="email"
+              type="email"
+              label="Email"
+              autoComplete="email"
+              required
+              fullWidth
+            />
+            <TextField
+              name="password"
+              type="password"
+              label="Password"
+              autoComplete="current-password"
+              required
+              fullWidth
+            />
 
-          {forgotHref ? (
-            <Link
-              component={NextLink}
-              href={forgotHref}
-              variant="body2"
-              sx={{ alignSelf: "flex-start", mt: -1 }}
+            {forgotHref ? (
+              <Link
+                component={NextLink}
+                href={forgotHref}
+                variant="body2"
+                sx={{ alignSelf: "flex-start", mt: -1 }}
+              >
+                Forgot password?
+              </Link>
+            ) : null}
+
+            <Button
+              type="submit"
+              variant="contained"
+              size="large"
+              disabled={pending}
             >
-              Forgot password?
-            </Link>
-          ) : null}
+              {pending ? "Please wait…" : submitLabel}
+            </Button>
+          </Stack>
+        </Box>
 
-          <Button
-            type="submit"
-            variant="contained"
-            size="large"
-            disabled={pending}
-          >
-            {pending ? "Please wait…" : submitLabel}
-          </Button>
+        {oauthAction ? (
+          <>
+            <Divider>or</Divider>
+            <Box component="form" action={oauthAction}>
+              <Button
+                type="submit"
+                variant="outlined"
+                size="large"
+                fullWidth
+                startIcon={<GoogleIcon sx={{ color: "#4285f4" }} />}
+                sx={{
+                  color: "text.primary",
+                  borderColor: "divider",
+                  "&:hover": {
+                    borderColor: "text.secondary",
+                    bgcolor: "action.hover",
+                  },
+                }}
+              >
+                Continue with Google
+              </Button>
+            </Box>
+          </>
+        ) : null}
 
-          <Typography variant="body2" color="text.secondary">
-            {altText}{" "}
-            <Link component={NextLink} href={altHref}>
-              {altLinkLabel}
-            </Link>
-          </Typography>
-        </Stack>
-      </Box>
+        <Typography variant="body2" color="text.secondary">
+          {altText}{" "}
+          <Link component={NextLink} href={altHref}>
+            {altLinkLabel}
+          </Link>
+        </Typography>
+      </Stack>
     </Container>
   );
 }
