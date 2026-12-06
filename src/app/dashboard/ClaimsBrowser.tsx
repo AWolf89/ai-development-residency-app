@@ -5,11 +5,13 @@ import Box from "@mui/material/Box";
 import Card from "@mui/material/Card";
 import CardActionArea from "@mui/material/CardActionArea";
 import CardContent from "@mui/material/CardContent";
+import Chip from "@mui/material/Chip";
 import Link from "@mui/material/Link";
 import Stack from "@mui/material/Stack";
 import Tab from "@mui/material/Tab";
 import Tabs from "@mui/material/Tabs";
 import Typography from "@mui/material/Typography";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import StatusChip from "@/components/StatusChip";
 import { brand } from "@/theme-tokens";
 import {
@@ -19,6 +21,7 @@ import {
   usageLine,
   type Facet,
 } from "@/lib/claims/presentation";
+import { buildSkillUrl } from "@/lib/demonstrated-skills/skill-filter-url";
 import type { Claim } from "@/lib/claims/types";
 
 const UPPER_LABEL_SX = {
@@ -137,8 +140,23 @@ function HistoryPanel({ claim }: { claim: Claim | null }) {
  * The interactive evidence profile (ADR-0015): facet tabs filter the claim list; selecting a
  * claim shows its history and "used in" in the side panel. All data is assembled server-side
  * and passed in; this component only manages the selected facet and claim (per-viewer UI state).
+ *
+ * When a skill tag in the summary band is active (build order 47), the server has already narrowed
+ * `claims` to that skill's supporting evidence, so the competency facet and the skill filter
+ * combine (AC4). This component shows the active skill as a clearable banner and announces the
+ * visible count through a live region when either filter changes (AC6).
  */
-export default function ClaimsBrowser({ claims }: { claims: Claim[] }) {
+export default function ClaimsBrowser({
+  claims,
+  activeSkill = null,
+}: {
+  claims: Claim[];
+  activeSkill?: string | null;
+}) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
   const [facet, setFacet] = useState<Facet>("all");
   const [selectedId, setSelectedId] = useState<string | null>(
     claims[0]?.id ?? null
@@ -149,6 +167,12 @@ export default function ClaimsBrowser({ claims }: { claims: Claim[] }) {
   const activeClaim =
     visible.find((c) => c.id === selectedId) ?? visible[0] ?? null;
 
+  function clearSkill() {
+    router.replace(buildSkillUrl(pathname, searchParams.toString(), null), {
+      scroll: false,
+    });
+  }
+
   return (
     <Stack
       direction={{ xs: "column", md: "row" }}
@@ -156,6 +180,16 @@ export default function ClaimsBrowser({ claims }: { claims: Claim[] }) {
       sx={{ alignItems: "flex-start" }}
     >
       <Stack spacing={2} sx={{ flex: 1, minWidth: 0, width: "100%" }}>
+        {activeSkill !== null ? (
+          <Chip
+            color="primary"
+            variant="outlined"
+            label={`Filtering by skill: ${activeSkill}`}
+            onDelete={clearSkill}
+            sx={{ alignSelf: "flex-start", maxWidth: "100%" }}
+          />
+        ) : null}
+
         <Tabs
           value={facet}
           onChange={(_, value: Facet) => setFacet(value)}
@@ -171,6 +205,16 @@ export default function ClaimsBrowser({ claims }: { claims: Claim[] }) {
             />
           ))}
         </Tabs>
+
+        <Typography
+          role="status"
+          aria-live="polite"
+          variant="caption"
+          color="text.secondary"
+        >
+          Showing {visible.length} claim{visible.length === 1 ? "" : "s"}
+          {activeSkill !== null ? ` for ${activeSkill}` : ""}
+        </Typography>
 
         {visible.length === 0 ? (
           <Typography variant="body2" color="text.secondary">
