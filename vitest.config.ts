@@ -111,6 +111,10 @@ export default defineConfig({
         "src/lib/career-summary/context.ts",
         "src/lib/career-summary/machine.ts",
         "src/lib/llm/prompts/career-summary.ts",
+        // Idempotency guard — pure logic only (the Supabase store.ts is a
+        // logic-free Humble Object, like the per-feature repositories; PenTest F-04).
+        "src/lib/idempotency/types.ts",
+        "src/lib/idempotency/guard.ts",
       ],
       thresholds: {
         lines: 80,

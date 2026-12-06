@@ -108,6 +108,15 @@ export default function DecisionRecordForm({
     ...EMPTY,
     ...initialValues,
   });
+  // One idempotency key per form instance (PenTest F-04). Stable across retries
+  // of the same submit (double-click, network retry); a fresh form mount — the
+  // only way to start another save, since a success replaces this form — gets a
+  // new one. Lazy init so it is generated once, on the client.
+  const [requestId] = useState(() =>
+    typeof crypto !== "undefined" && crypto.randomUUID
+      ? crypto.randomUUID()
+      : ""
+  );
   const [step, setStep] = useState<"fill" | "review">("fill");
   const [fieldErrors, setFieldErrors] = useState<
     Array<{ field: RequiredField; message: string }>
@@ -215,6 +224,8 @@ export default function DecisionRecordForm({
   return (
     <Box component="form" action={formAction}>
       {/* Carry every value with the submit, including while showing the review. */}
+      {/* Idempotency key (PenTest F-04): dedupes an at-least-once resubmit. */}
+      <input type="hidden" name="request_id" value={requestId} />
       {values.recordId ? (
         <input type="hidden" name="record_id" value={values.recordId} />
       ) : null}

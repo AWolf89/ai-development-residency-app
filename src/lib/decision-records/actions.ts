@@ -4,8 +4,11 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { saveDecisionRecord } from "./save";
+import { validateDecisionRecord } from "./validation";
 import { createSupabaseDecisionRecordRepository } from "./repository";
 import { indexDecisionRecordEvidence } from "./index-evidence";
+import { runOnce, isValidRequestId } from "@/lib/idempotency/guard";
+import { createSupabaseIdempotencyStore } from "@/lib/idempotency/store";
 
 /**
  * Result shape returned to the form via `useActionState`.
@@ -61,12 +64,23 @@ export async function saveDecisionRecordAction(
   const location = field(formData, "location") || null;
   const recordId = field(formData, "record_id") || null;
   const projectId = field(formData, "project_id") || null;
+  const requestId = field(formData, "request_id");
+
+  // Validate BEFORE claiming an idempotency id (PenTest F-04): a validation
+  // failure must not consume the request id, or a corrected resubmit from the
+  // same form would be wrongly treated as a duplicate.
+  const validated = validateDecisionRecord(input);
+  if (!validated.ok) {
+    return { error: validated.error };
+  }
 
   const repo = createSupabaseDecisionRecordRepository(supabase);
 
-  let result;
-  try {
-    result = await saveDecisionRecord(repo, {
+  // The persisting work, guarded for at-least-once delivery. Throws on a real
+  // persistence failure so the guard releases the id and a retry can proceed;
+  // indexing is best-effort and never fails the save.
+  const persist = async (): Promise<DecisionRecordState> => {
+    const result = await saveDecisionRecord(repo, {
       userId: user.id,
       input,
       fileId,
@@ -74,33 +88,48 @@ export async function saveDecisionRecordAction(
       recordId,
       projectId,
     });
+    if (!result.ok) {
+      // Unexpected post-validation — surface generically and release the claim.
+      throw new Error(result.error);
+    }
+
+    try {
+      await indexDecisionRecordEvidence({
+        recordId: result.recordId,
+        fields: {
+          title: input.title,
+          situation: input.situation,
+          cue: input.cue || undefined,
+          decision: input.decision,
+          why: input.why || undefined,
+          outcome: input.outcome,
+        },
+      });
+    } catch (err) {
+      console.error("evidence indexing failed for decision record", err);
+    }
+
+    revalidatePath("/dashboard");
+    return { notice: "Saved." };
+  };
+
+  try {
+    // When the form carries a valid request id, dedupe replays; otherwise fall
+    // back to a plain save so an older client still works (degraded guarantee).
+    if (isValidRequestId(requestId)) {
+      const store = createSupabaseIdempotencyStore(supabase);
+      const outcome = await runOnce(
+        store,
+        { requestId, userId: user.id, operation: "save_decision_record" },
+        persist
+      );
+      // A duplicate means the first delivery already saved — report success.
+      return outcome.status === "duplicate"
+        ? { notice: "Saved." }
+        : outcome.value;
+    }
+    return await persist();
   } catch {
     return { error: "Could not save your record. Please try again." };
   }
-
-  if (!result.ok) {
-    return { error: result.error };
-  }
-
-  // Index the saved record as searchable evidence (so the Gap Check can cite it).
-  // Best-effort: the record is already saved, so an indexing failure must not surface
-  // as a save error.
-  try {
-    await indexDecisionRecordEvidence({
-      recordId: result.recordId,
-      fields: {
-        title: input.title,
-        situation: input.situation,
-        cue: input.cue || undefined,
-        decision: input.decision,
-        why: input.why || undefined,
-        outcome: input.outcome,
-      },
-    });
-  } catch (err) {
-    console.error("evidence indexing failed for decision record", err);
-  }
-
-  revalidatePath("/dashboard");
-  return { notice: "Saved." };
 }
