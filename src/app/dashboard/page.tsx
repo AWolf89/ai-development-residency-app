@@ -20,6 +20,7 @@ import {
   claimsForSkill,
   parseSkill,
 } from "@/lib/demonstrated-skills/derive";
+import { getSavedDifferentiators } from "@/lib/differentiators/queries";
 import PageHeading from "@/components/PageHeading";
 import ClaimsBrowser from "./ClaimsBrowser";
 import ExportButton from "./ExportButton";
@@ -91,6 +92,12 @@ export default async function DashboardPage({
     ? claimsForSkill(claims, tagsByFile, activeSkill)
     : claims;
 
+  // Differentiators (build order 48): the user's accepted, evidence-cited strengths + their
+  // standing rejection list (so rejected ones are never re-suggested). Generation and curation
+  // happen in the client region via split server actions; nothing is written on this read.
+  const { accepted: differentiators, rejected: rejectedDifferentiators } =
+    await getSavedDifferentiators(supabase, user.id);
+
   return (
     <Box sx={PAGE_SX}>
       <Stack spacing={4}>
@@ -122,6 +129,8 @@ export default async function DashboardPage({
             hasEvidence={claims.length > 0}
             skills={skills}
             activeSkill={activeSkill}
+            differentiators={differentiators}
+            rejectedDifferentiators={rejectedDifferentiators}
           />
         </Box>
 
