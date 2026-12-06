@@ -2,11 +2,14 @@
 // section list and the active-state logic are unit-tested in isolation (CLAUDE.md §3,
 // Humble Object). The Sidebar component is the thin boundary that renders this.
 //
-// ADR-0027 (four-section IA): the shell has exactly four primary sections. Secondary
-// destinations are not separate sidebar items — each belongs to the section that owns
-// its route, so the correct section stays highlighted on those sub-pages until the
-// Evidence Library / Career Profile hubs land and host them as tabs. Every existing
-// route keeps working; this is nav chrome, not a route move.
+// ADR-0027 (as superseded for the nav count by ADR-0032): the shell has exactly THREE
+// primary sections. Secondary destinations are not separate sidebar items — each belongs
+// to the section that owns its route, so the correct section stays highlighted on those
+// sub-pages. Investigations is intentionally NOT a sidebar section (ADR-0032): it stays
+// reachable from the evidence-health "Outstanding investigations" KPI, which deep-links
+// to /dashboard/investigations (see src/lib/evidence-health/build.ts). Career Profile
+// owns the bare /dashboard prefix, so /dashboard/investigations still resolves to a valid
+// active section. Every existing route keeps working; this is nav chrome, not a route move.
 
 export type NavSection = {
   /** Visible label and primary click destination. */
@@ -24,7 +27,7 @@ export type NavSection = {
 // Sidebar order (ADR-0027, reordered 2026-11-30): Career Profile leads, since the
 // profile home (/dashboard) is where a signed-in user lands and the hub they return to.
 // Order is display-only — active-state resolution is longest-prefix, not position.
-/** The four primary sections, in sidebar order. */
+/** The three primary sections, in sidebar order (ADR-0032). */
 export const NAV_SECTIONS: readonly NavSection[] = [
   {
     label: "Career Profile",
@@ -46,11 +49,6 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       "/dashboard/files",
       "/dashboard/decision-records",
     ],
-  },
-  {
-    label: "Investigations",
-    href: "/dashboard/investigations",
-    owns: ["/dashboard/investigations"],
   },
 ] as const;
 
