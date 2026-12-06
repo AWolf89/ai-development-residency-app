@@ -104,6 +104,12 @@ export default defineConfig({
         // queries.ts/actions.ts are logic-free Humble Objects — ADR-0026).
         "src/lib/orchestrator/types.ts",
         "src/lib/orchestrator/machine.ts",
+        // Career Summary — pure core + prompt only (the server-only generate.ts/actions.ts and
+        // the RLS-scoped read in queries.ts are logic-free Humble Objects, like the others).
+        "src/lib/career-summary/types.ts",
+        "src/lib/career-summary/context.ts",
+        "src/lib/career-summary/machine.ts",
+        "src/lib/llm/prompts/career-summary.ts",
       ],
       thresholds: {
         lines: 80,

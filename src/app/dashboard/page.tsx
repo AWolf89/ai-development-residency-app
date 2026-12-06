@@ -13,6 +13,7 @@ import { collectHealthInputs } from "@/lib/evidence-health/signals";
 import { buildHealth } from "@/lib/evidence-health/build";
 import { collectSignals } from "@/lib/investigations/signals";
 import { buildQueue } from "@/lib/investigations/build";
+import { getSavedSummary } from "@/lib/career-summary/queries";
 import PageHeading from "@/components/PageHeading";
 import ClaimsBrowser from "./ClaimsBrowser";
 import ExportButton from "./ExportButton";
@@ -63,6 +64,10 @@ export default async function DashboardPage() {
   // /dashboard/investigations). Read-only projection; nothing is written here.
   const investigations = buildQueue(await collectSignals(supabase, user.id));
 
+  // The saved career summary (build order 46), read for the summary band. Generation and saving
+  // happen in the client region via split server actions; nothing is written on this read.
+  const { summary: savedSummary } = await getSavedSummary(supabase, user.id);
+
   return (
     <Box sx={PAGE_SX}>
       <Stack spacing={4}>
@@ -90,8 +95,8 @@ export default async function DashboardPage() {
         {/* Region 1 — summary band (shell; rich content lands via later cards). */}
         <Box component="section" aria-label="Profile summary">
           <DashboardSummaryBand
-            summaryLine={summaryLine(summary)}
-            hasClaims={claims.length > 0}
+            savedSummary={savedSummary}
+            hasEvidence={claims.length > 0}
           />
         </Box>
 
