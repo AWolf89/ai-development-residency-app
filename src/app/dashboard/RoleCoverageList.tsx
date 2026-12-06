@@ -28,7 +28,11 @@ export default function RoleCoverageList({
           No target roles yet. Add one by pasting a job description to see which
           requirements your evidence can support.
         </Typography>
-        <Button href="/dashboard/target-roles/new" variant="contained" size="small">
+        <Button
+          href="/dashboard/target-roles/new"
+          variant="contained"
+          size="small"
+        >
           Add a target role
         </Button>
       </Card>
@@ -59,9 +63,7 @@ function RoleCoverageRow({ role }: { role: RoleCoverage }) {
   // Only draw a bar once the role has been assessed; otherwise there is no honest ratio and a
   // 0/0 bar would mislead (AC3). Guard the denominator so the percentage is always finite.
   const showBar = role.assessed > 0 && role.total > 0;
-  const percent = showBar
-    ? Math.round((role.supported / role.total) * 100)
-    : 0;
+  const percent = showBar ? Math.round((role.supported / role.total) * 100) : 0;
 
   return (
     <Card variant="outlined" sx={{ p: 2 }}>

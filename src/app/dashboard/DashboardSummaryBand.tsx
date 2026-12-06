@@ -46,7 +46,10 @@ export default function DashboardSummaryBand({
                 interview, an uploaded artifact, or your own recollection — and
                 your summary, skills, and standing build up here.
               </Typography>
-              <Button href="/dashboard/decision-records/new" variant="contained">
+              <Button
+                href="/dashboard/decision-records/new"
+                variant="contained"
+              >
                 Add your first record
               </Button>
             </Box>

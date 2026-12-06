@@ -42,7 +42,11 @@ export default function TopInvestigations({
 
   return (
     <Stack spacing={1.5}>
-      <Stack component="ul" spacing={1.5} sx={{ listStyle: "none", m: 0, p: 0 }}>
+      <Stack
+        component="ul"
+        spacing={1.5}
+        sx={{ listStyle: "none", m: 0, p: 0 }}
+      >
         {top.map((item) => (
           <Card key={item.id} component="li" variant="outlined" sx={{ p: 2 }}>
             <Stack
