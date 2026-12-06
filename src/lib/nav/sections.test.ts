@@ -1,14 +1,19 @@
 import { describe, it, expect } from "vitest";
 import { NAV_SECTIONS, resolveActiveSection } from "./sections";
 
-describe("NAV_SECTIONS — four-section IA (ADR-0027)", () => {
-  it("has exactly four primary sections, in order", () => {
+describe("NAV_SECTIONS — three-section IA (ADR-0032, supersedes ADR-0027 nav count)", () => {
+  it("has exactly three primary sections, in order", () => {
     expect(NAV_SECTIONS.map((s) => s.label)).toEqual([
       "Career Profile",
       "Guided Flow",
       "Evidence Library",
-      "Investigations",
     ]);
+  });
+
+  it("does not expose Investigations as a sidebar section (ADR-0032)", () => {
+    // Investigations left the nav but stays reachable from the evidence-health
+    // "Outstanding investigations" KPI, which deep-links to /dashboard/investigations.
+    expect(NAV_SECTIONS.map((s) => s.label)).not.toContain("Investigations");
   });
 
   it("every section's primary href is one of the routes it owns", () => {
@@ -23,7 +28,6 @@ describe("resolveActiveSection — primary destinations", () => {
     ["/dashboard/flow", "Guided Flow"],
     ["/dashboard/projects", "Evidence Library"],
     ["/dashboard", "Career Profile"],
-    ["/dashboard/investigations", "Investigations"],
   ];
   it.each(cases)("%s highlights %s", (path, label) => {
     expect(resolveActiveSection(path)?.label).toBe(label);
@@ -45,8 +49,10 @@ describe("resolveActiveSection — sub-routes resolve to their owning section", 
     ["/dashboard/target-roles/9", "Career Profile"],
     ["/dashboard/gap-check", "Career Profile"],
     ["/dashboard/about", "Career Profile"],
-    // Investigations
-    ["/dashboard/investigations", "Investigations"],
+    // Investigations is no longer a sidebar section (ADR-0032); its route is not orphaned —
+    // Career Profile owns the bare /dashboard prefix, so /dashboard/investigations still
+    // resolves to a valid active section rather than null.
+    ["/dashboard/investigations", "Career Profile"],
   ];
   it.each(cases)("%s highlights %s", (path, label) => {
     expect(resolveActiveSection(path)?.label).toBe(label);
@@ -58,8 +64,8 @@ describe("resolveActiveSection — longest-prefix wins over the broad /dashboard
     expect(resolveActiveSection("/dashboard/projects")?.label).toBe(
       "Evidence Library"
     );
-    expect(resolveActiveSection("/dashboard/investigations")?.label).toBe(
-      "Investigations"
+    expect(resolveActiveSection("/dashboard/claims")?.label).toBe(
+      "Evidence Library"
     );
   });
 

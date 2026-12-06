@@ -41,3 +41,4 @@ This folder records the important technical decisions for this project: what we 
 | [0029](0029-detect-near-duplicate-claims-at-save-time-via-a-dedupe-hitl-gate.md) | Detect near-duplicate claims at save time via a dedupe HITL gate | proposed |
 | [0030](0030-scope-sessions-with-a-sign-in-marker-cookie-and-a-12h-absolute-cap.md) | Scope sessions with a per-sign-in marker cookie and a 12-hour absolute cap | accepted |
 | [0031](0031-add-continue-with-google-oauth-sign-in-alongside-email-and-p.md) | Add Continue with Google OAuth sign-in alongside email and password | accepted |
+| [0032](0032-collapse-the-career-profile-into-a-single-page-dashboard-wit.md) | Collapse the Career Profile into a single-page dashboard with a three-section nav | accepted |

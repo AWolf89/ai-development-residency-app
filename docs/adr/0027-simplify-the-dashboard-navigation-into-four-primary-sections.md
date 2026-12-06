@@ -155,3 +155,14 @@ profile home (`/dashboard`) is the signed-in landing page and the hub users retu
 This is a display-only reorder of the same four sections — the decision above (four
 sections, tabs, preserved routes, one-dataset-one-destination) is unchanged, and
 active-state resolution remains longest-prefix, not position-based.
+
+**Update (2026-12-05) — nav-count clause superseded by
+[ADR-0032](0032-collapse-the-career-profile-into-a-single-page-dashboard-wit.md):**
+the "four primary sections" clause of this ADR is superseded. The shell now carries
+**three** primary sections (Career Profile · Guided Flow · Evidence Library);
+Investigations leaves the sidebar but stays reachable from the evidence-health
+"Outstanding investigations" KPI, which deep-links to `/dashboard/investigations`.
+Everything else in this ADR still stands — routes are preserved, secondary destinations
+compose existing pages, "one dataset, one destination" holds, and active-state resolution
+remains longest-prefix. This ADR's status stays `accepted` because only the section count
+changed; see ADR-0032 for the full reasoning.
