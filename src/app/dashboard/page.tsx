@@ -3,27 +3,23 @@ import { redirect } from "next/navigation";
 import { STATIC_TITLES } from "@/lib/metadata/titles";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import Divider from "@mui/material/Divider";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { createClient } from "@/lib/supabase/server";
 import { logout } from "@/lib/auth/actions";
 import { getClaims } from "@/lib/claims/queries";
 import { summarize, summaryLine } from "@/lib/claims/presentation";
-import {
-  getTargetRoles,
-  getRequirementsForRoles,
-  type RoleRequirementItem,
-} from "@/lib/target-roles/queries";
-import { summarizeRequirementSources } from "@/lib/target-roles/presentation";
 import { collectHealthInputs } from "@/lib/evidence-health/signals";
 import { buildHealth } from "@/lib/evidence-health/build";
+import { collectSignals } from "@/lib/investigations/signals";
+import { buildQueue } from "@/lib/investigations/build";
 import PageHeading from "@/components/PageHeading";
-import ProfileForm from "./ProfileForm";
 import ClaimsBrowser from "./ClaimsBrowser";
 import ExportButton from "./ExportButton";
-import EvidenceHealthSection from "./EvidenceHealthSection";
-import TargetRoleCard from "./TargetRoleCard";
+import DashboardSummaryBand from "./DashboardSummaryBand";
+import EvidenceKpiRow from "./EvidenceKpiRow";
+import RoleCoverageList from "./RoleCoverageList";
+import TopInvestigations from "./TopInvestigations";
 
 const PAGE_SX = {
   px: { xs: 2, md: 7 },
@@ -33,6 +29,16 @@ const PAGE_SX = {
 
 export const metadata: Metadata = { title: STATIC_TITLES.dashboard };
 
+/**
+ * The Career Profile home — a single-page dashboard (ADR-0032), not a tabbed hub. One scannable
+ * screen laid out as: a summary band, the evidence-health KPI row, then a claims panel beside a
+ * right rail (target-role coverage + top investigations) that stacks under the claims at narrow
+ * widths. Each region is a labelled landmark with a clear heading and an honest empty state. The
+ * rich content of the summary band (written summary, top skills, differentiators) is delivered by
+ * later cards; this page is the reusable shell they plug into. Investigations has left the sidebar
+ * (ADR-0032) but stays one click away via the "Outstanding investigations" KPI and the
+ * top-investigations snapshot.
+ */
 export default async function DashboardPage() {
   const supabase = await createClient();
   const {
@@ -44,12 +50,6 @@ export default async function DashboardPage() {
     redirect("/login");
   }
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("display_name")
-    .eq("id", user.id)
-    .maybeSingle();
-
   // The user's claims — their confirmed decision records, assembled with status, sources,
   // history and usage. RLS guarantees only their own rows come back.
   const claims = await getClaims(supabase, user.id);
@@ -59,18 +59,9 @@ export default async function DashboardPage() {
   // claim lifecycle, the investigation queue, projects, and gap coverage. No single score.
   const health = buildHealth(await collectHealthInputs(supabase, user.id));
 
-  // Target roles stay reachable as a secondary section (used by the Gap Check).
-  const targetRoles = await getTargetRoles(supabase, user.id);
-  const roleRequirements = await getRequirementsForRoles(
-    supabase,
-    targetRoles.map((r) => r.id)
-  );
-  const requirementsByRole = new Map<string, RoleRequirementItem[]>();
-  for (const req of roleRequirements) {
-    const list = requirementsByRole.get(req.target_role_id) ?? [];
-    list.push(req);
-    requirementsByRole.set(req.target_role_id, list);
-  }
+  // The prioritised Investigation Queue, for the glanceable snapshot (full queue lives at
+  // /dashboard/investigations). Read-only projection; nothing is written here.
+  const investigations = buildQueue(await collectSignals(supabase, user.id));
 
   return (
     <Box sx={PAGE_SX}>
@@ -96,80 +87,106 @@ export default async function DashboardPage() {
           }
         />
 
-        <EvidenceHealthSection health={health} />
+        {/* Region 1 — summary band (shell; rich content lands via later cards). */}
+        <Box component="section" aria-label="Profile summary">
+          <DashboardSummaryBand
+            summaryLine={summaryLine(summary)}
+            hasClaims={claims.length > 0}
+          />
+        </Box>
 
-        <Divider />
-
-        {claims.length === 0 ? (
-          <Typography variant="body2" color="text.secondary">
-            No claims yet. Add a decision record — from an interview, an
-            uploaded artifact, or your own recollection — and it appears here as
-            a claim, tagged by how well it is backed.
-          </Typography>
-        ) : (
-          <ClaimsBrowser claims={claims} />
-        )}
-
-        <Divider />
-
-        <Stack spacing={2}>
-          <Typography variant="h6" component="h2">
-            Display name
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Saved to your private profile. Log out and back in — it will still
-            be here, and no other user can see it.
-          </Typography>
-          <ProfileForm initialDisplayName={profile?.display_name ?? ""} />
-        </Stack>
-
-        <Divider />
-
-        <Stack spacing={2}>
-          <Stack
-            direction="row"
-            sx={{
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: 2,
-            }}
-          >
-            <Typography variant="h6" component="h2">
-              Your target roles
-            </Typography>
-            <Button href="/dashboard/target-roles/new" variant="contained">
-              Add a target role
-            </Button>
+        {/* Region 2 — evidence-health KPIs. */}
+        <Box component="section" aria-labelledby="dashboard-health-heading">
+          <Stack spacing={2}>
+            <Box>
+              <Typography
+                id="dashboard-health-heading"
+                variant="h6"
+                component="h2"
+              >
+                Evidence health
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                Specific, honest indicators of how well-supported your profile
+                is — not a single score. Each links to the records behind it.
+              </Typography>
+            </Box>
+            <EvidenceKpiRow indicators={health.indicators} />
           </Stack>
+        </Box>
 
-          {targetRoles.length === 0 ? (
-            <Typography variant="body2" color="text.secondary">
-              No target roles yet. Add one by pasting a job description to see
-              which requirements your evidence can support.
-            </Typography>
-          ) : (
-            <Stack
-              spacing={1.5}
-              component="ul"
-              sx={{ listStyle: "none", m: 0, p: 0 }}
-            >
-              {targetRoles.map((role) => {
-                const reqs = requirementsByRole.get(role.id) ?? [];
-                return (
-                  <Box component="li" key={role.id}>
-                    <TargetRoleCard
-                      roleId={role.id}
-                      title={role.title}
-                      createdAt={role.created_at}
-                      requirementCount={reqs.length}
-                      sourceTags={summarizeRequirementSources(reqs)}
-                    />
-                  </Box>
-                );
-              })}
+        {/* Regions 3–5 — claims panel beside a right rail that stacks under it at narrow
+            widths (AC5): claims take the wider column, coverage + investigations the rail. */}
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: {
+              xs: "1fr",
+              md: "minmax(0, 2fr) minmax(0, 1fr)",
+            },
+            gap: 4,
+            alignItems: "start",
+          }}
+        >
+          {/* Region 3 — claims panel. */}
+          <Box component="section" aria-labelledby="dashboard-claims-heading">
+            <Stack spacing={2}>
+              <Typography
+                id="dashboard-claims-heading"
+                variant="h6"
+                component="h2"
+              >
+                Your claims
+              </Typography>
+              {claims.length === 0 ? (
+                <Typography variant="body2" color="text.secondary">
+                  No claims yet. Add a decision record — from an interview, an
+                  uploaded artifact, or your own recollection — and it appears
+                  here as a claim, tagged by how well it is backed.
+                </Typography>
+              ) : (
+                <ClaimsBrowser claims={claims} />
+              )}
             </Stack>
-          )}
-        </Stack>
+          </Box>
+
+          {/* Right rail: regions 4 and 5. */}
+          <Stack spacing={4}>
+            {/* Region 4 — target-role coverage. */}
+            <Box
+              component="section"
+              aria-labelledby="dashboard-coverage-heading"
+            >
+              <Stack spacing={2}>
+                <Typography
+                  id="dashboard-coverage-heading"
+                  variant="h6"
+                  component="h2"
+                >
+                  Target-role coverage
+                </Typography>
+                <RoleCoverageList roleCoverage={health.roleCoverage} />
+              </Stack>
+            </Box>
+
+            {/* Region 5 — top investigations snapshot. */}
+            <Box
+              component="section"
+              aria-labelledby="dashboard-investigations-heading"
+            >
+              <Stack spacing={2}>
+                <Typography
+                  id="dashboard-investigations-heading"
+                  variant="h6"
+                  component="h2"
+                >
+                  What to investigate next
+                </Typography>
+                <TopInvestigations items={investigations} />
+              </Stack>
+            </Box>
+          </Stack>
+        </Box>
       </Stack>
     </Box>
   );
