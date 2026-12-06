@@ -1,28 +1,27 @@
-import Box from "@mui/material/Box";
-import Button from "@mui/material/Button";
 import Card from "@mui/material/Card";
 import CardContent from "@mui/material/CardContent";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { serifStack } from "@/theme-tokens";
+import CareerSummary from "./CareerSummary";
 
 /**
  * Region 1 of the single-page Career Profile dashboard (ADR-0032): the summary band.
  *
- * This is the SHELL/SCAFFOLD only. The rich content of the band — the written career summary,
- * top demonstrated skills, and differentiators — is delivered by three later cards; this
- * component lays out the labelled region, shows the one-line evidence summary, and renders a
- * clear empty state (AC3) so an empty profile never looks broken. Display-only Server
- * Component (no "use client"): it renders markup and reads design tokens only.
+ * Hosts the career summary (build order 46) — generated from the user's evidence, editable, saved
+ * only on accept. Top demonstrated skills and differentiators (build order 47/48) will join this
+ * band as their own cards plug in. Display-only Server Component: it renders the heading and
+ * composes the client `CareerSummary`, which owns the generate/edit/accept flow and its own empty
+ * state (a placeholder, never a fabricated bio).
  */
 export default function DashboardSummaryBand({
-  summaryLine,
-  hasClaims,
+  savedSummary,
+  hasEvidence,
 }: {
-  /** The one-line evidence summary (e.g. "3 claims · 2 well-supported"). */
-  summaryLine: string;
-  /** Whether the user has any claims yet — drives the empty state (AC3). */
-  hasClaims: boolean;
+  /** The user's saved career summary, or null when none is written yet. */
+  savedSummary: string | null;
+  /** Whether the user has any evidence to ground a summary (drives the placeholder, AC3). */
+  hasEvidence: boolean;
 }) {
   return (
     <Card variant="outlined">
@@ -34,26 +33,10 @@ export default function DashboardSummaryBand({
           >
             Your career at a glance
           </Typography>
-
-          {hasClaims ? (
-            <Typography variant="body1" color="text.secondary">
-              {summaryLine}
-            </Typography>
-          ) : (
-            <Box>
-              <Typography variant="body1" color="text.secondary" gutterBottom>
-                Your profile is empty. Add your first decision record — from an
-                interview, an uploaded artifact, or your own recollection — and
-                your summary, skills, and standing build up here.
-              </Typography>
-              <Button
-                href="/dashboard/decision-records/new"
-                variant="contained"
-              >
-                Add your first record
-              </Button>
-            </Box>
-          )}
+          <CareerSummary
+            initialSummary={savedSummary}
+            hasEvidence={hasEvidence}
+          />
         </Stack>
       </CardContent>
     </Card>
