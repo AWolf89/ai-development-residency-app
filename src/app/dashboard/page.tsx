@@ -14,6 +14,12 @@ import { buildHealth } from "@/lib/evidence-health/build";
 import { collectSignals } from "@/lib/investigations/signals";
 import { buildQueue } from "@/lib/investigations/build";
 import { getSavedSummary } from "@/lib/career-summary/queries";
+import { getFileTagsByFile } from "@/lib/file-analysis/queries";
+import {
+  deriveDemonstratedSkills,
+  claimsForSkill,
+  parseSkill,
+} from "@/lib/demonstrated-skills/derive";
 import PageHeading from "@/components/PageHeading";
 import ClaimsBrowser from "./ClaimsBrowser";
 import ExportButton from "./ExportButton";
@@ -40,7 +46,13 @@ export const metadata: Metadata = { title: STATIC_TITLES.dashboard };
  * (ADR-0032) but stays one click away via the "Outstanding investigations" KPI and the
  * top-investigations snapshot.
  */
-export default async function DashboardPage() {
+export default async function DashboardPage({
+  searchParams,
+}: {
+  // The skill filter lives in the URL (?skill=) so the server narrows the claims list and the
+  // skill + competency filters combine (build order 47, AC4). Next 16 passes it as a promise.
+  searchParams: Promise<{ skill?: string }>;
+}) {
   const supabase = await createClient();
   const {
     data: { user },
@@ -67,6 +79,17 @@ export default async function DashboardPage() {
   // The saved career summary (build order 46), read for the summary band. Generation and saving
   // happen in the client region via split server actions; nothing is written on this read.
   const { summary: savedSummary } = await getSavedSummary(supabase, user.id);
+
+  // Top demonstrated skills (build order 47): a derive-on-read projection over the framework
+  // "skills" tags on each claim's supporting files (ADR-0020). No skills table, no stored state.
+  // The ?skill= filter is validated against the derived skills, then the claims list is narrowed
+  // server-side so the skill and competency filters combine (AC4). Nothing is written here.
+  const tagsByFile = await getFileTagsByFile(supabase);
+  const skills = deriveDemonstratedSkills(claims, tagsByFile);
+  const activeSkill = parseSkill((await searchParams).skill, skills);
+  const shownClaims = activeSkill
+    ? claimsForSkill(claims, tagsByFile, activeSkill)
+    : claims;
 
   return (
     <Box sx={PAGE_SX}>
@@ -97,6 +120,8 @@ export default async function DashboardPage() {
           <DashboardSummaryBand
             savedSummary={savedSummary}
             hasEvidence={claims.length > 0}
+            skills={skills}
+            activeSkill={activeSkill}
           />
         </Box>
 
@@ -150,7 +175,7 @@ export default async function DashboardPage() {
                   here as a claim, tagged by how well it is backed.
                 </Typography>
               ) : (
-                <ClaimsBrowser claims={claims} />
+                <ClaimsBrowser claims={shownClaims} activeSkill={activeSkill} />
               )}
             </Stack>
           </Box>
