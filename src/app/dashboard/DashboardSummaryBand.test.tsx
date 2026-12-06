@@ -19,6 +19,13 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(""),
 }));
 
+// And the Differentiators client region, which holds its own Server Actions.
+vi.mock("@/lib/differentiators/actions", () => ({
+  generateDifferentiatorsAction: vi.fn(),
+  acceptDifferentiatorAction: vi.fn(),
+  rejectDifferentiatorAction: vi.fn(),
+}));
+
 afterEach(() => cleanup());
 
 describe("DashboardSummaryBand (region 1 — summary band)", () => {
@@ -29,6 +36,13 @@ describe("DashboardSummaryBand (region 1 — summary band)", () => {
         hasEvidence
         skills={[{ name: "Facilitation", backingClaimCount: 2 }]}
         activeSkill={null}
+        differentiators={[
+          {
+            text: "Cross-team delivery",
+            evidence: [{ claimId: "c1", title: "Led the migration" }],
+          },
+        ]}
+        rejectedDifferentiators={[]}
       />
     );
     expect(
@@ -37,6 +51,9 @@ describe("DashboardSummaryBand (region 1 — summary band)", () => {
     expect(screen.getByText("My saved summary.")).toBeTruthy();
     expect(screen.getByText("Top demonstrated skills")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Facilitation/ })).toBeTruthy();
+    // Composes the differentiators region with its accepted tag.
+    expect(screen.getByText("Differentiators")).toBeTruthy();
+    expect(screen.getByText("Cross-team delivery")).toBeTruthy();
   });
 
   it("composes the placeholder empty state when there is no summary or evidence (AC3)", () => {
@@ -46,6 +63,8 @@ describe("DashboardSummaryBand (region 1 — summary band)", () => {
         hasEvidence={false}
         skills={[]}
         activeSkill={null}
+        differentiators={[]}
+        rejectedDifferentiators={[]}
       />
     );
     expect(
