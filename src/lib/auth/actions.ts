@@ -6,7 +6,10 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { validateCredentials, validatePassword } from "@/lib/auth/validation";
 import { setSessionMarker, clearSessionMarker } from "@/lib/auth/marker";
-import { buildOAuthRedirectTo } from "@/lib/auth/oauth";
+import {
+  allowedHostsFromSiteUrl,
+  buildOAuthRedirectTo,
+} from "@/lib/auth/oauth";
 
 /**
  * Result shape returned to a form via `useActionState`.
@@ -89,6 +92,9 @@ export async function signInWithGoogle(): Promise<void> {
   const redirectTo = buildOAuthRedirectTo({
     host: headerStore.get("host"),
     proto: headerStore.get("x-forwarded-proto"),
+    // Only build a redirect to our canonical host (PenTest F-06); the Host
+    // header is client-controlled. Empty in local dev (no NEXT_PUBLIC_SITE_URL).
+    allowedHosts: allowedHostsFromSiteUrl(process.env.NEXT_PUBLIC_SITE_URL),
   });
   if (!redirectTo) {
     // No host header → cannot build an absolute callback URL. Fail safe.

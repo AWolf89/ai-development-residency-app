@@ -28,7 +28,8 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       reporter: ["text", "text-summary"],
-      all: true, // count included files even when a test file does not import them
+      // vitest 5 counts every `include` glob in the report by default (the old
+      // `all: true` option was removed), so uncovered included files still count.
       include: [
         "src/lib/**/validation.ts",
         "src/lib/files/mappers.ts",
