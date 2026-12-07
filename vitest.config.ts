@@ -78,6 +78,7 @@ export default defineConfig({
         "src/lib/claims/status.ts",
         "src/lib/claims/assemble.ts",
         "src/lib/claims/presentation.ts",
+        "src/lib/claims/preview.ts",
         "src/lib/claims/export.ts",
         // Reviewer Agent Check — pure FSM core + grounding + prompt only (the server-only
         // orchestrator boundary in reviewer/orchestrator.ts is covered by tests/reviewer/ via tsx).
