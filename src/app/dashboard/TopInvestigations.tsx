@@ -3,6 +3,8 @@ import Button from "@mui/material/Button";
 import Card from "@mui/material/Card";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
+import StatusChip from "@/components/StatusChip";
+import { priorityBand } from "@/lib/investigations/presentation";
 import type { InvestigationItem } from "@/lib/investigations/types";
 
 /** How many items the dashboard snapshot shows before linking to the full queue. */
@@ -47,45 +49,53 @@ export default function TopInvestigations({
         spacing={1.5}
         sx={{ listStyle: "none", m: 0, p: 0 }}
       >
-        {top.map((item) => (
-          <Card key={item.id} component="li" variant="outlined" sx={{ p: 2 }}>
-            <Stack
-              direction={{ xs: "column", sm: "row" }}
-              spacing={1.5}
-              sx={{
-                alignItems: { sm: "center" },
-                justifyContent: "space-between",
-              }}
-            >
-              <Box sx={{ minWidth: 0 }}>
-                <Typography variant="subtitle2" component="h3">
-                  {item.title}
-                </Typography>
-                <Typography variant="caption" color="text.secondary">
-                  {item.subjectLabel}
-                </Typography>
-              </Box>
-              <Button
-                size="small"
-                variant="outlined"
-                href={item.action.href}
+        {top.map((item) => {
+          const band = priorityBand(item.priority);
+          return (
+            <Card key={item.id} component="li" variant="outlined" sx={{ p: 2 }}>
+              <Stack
+                direction="row"
+                spacing={1.5}
                 sx={{
-                  flexShrink: 0,
-                  alignSelf: { xs: "flex-start", sm: "center" },
+                  alignItems: "flex-start",
+                  justifyContent: "space-between",
                 }}
               >
-                {item.action.label}
-              </Button>
-            </Stack>
-          </Card>
-        ))}
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="subtitle2" component="h3">
+                    {item.title}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {item.subjectLabel}
+                  </Typography>
+                </Box>
+                <Stack
+                  spacing={0.75}
+                  sx={{ alignItems: "flex-end", flexShrink: 0 }}
+                >
+                  <StatusChip
+                    label={`${band.label} priority`}
+                    tone={band.tone}
+                  />
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    href={item.action.href}
+                  >
+                    {item.action.label}
+                  </Button>
+                </Stack>
+              </Stack>
+            </Card>
+          );
+        })}
       </Stack>
 
       <Box>
         <Button size="small" variant="text" href="/dashboard/investigations">
           {remaining > 0
-            ? `View all ${items.length} investigations →`
-            : "Open the investigation queue →"}
+            ? `Open investigation queue (${items.length}) →`
+            : "Open investigation queue →"}
         </Button>
       </Box>
     </Stack>

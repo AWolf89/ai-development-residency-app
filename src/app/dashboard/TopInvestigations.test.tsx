@@ -39,7 +39,7 @@ describe("TopInvestigations (region 5 — card 2 shell)", () => {
     expect(screen.queryByText("Claim 4 has no evidence")).toBeNull();
 
     const viewAll = screen.getByRole("link", {
-      name: /View all 5 investigations/,
+      name: /Open investigation queue \(5\)/,
     });
     expect(viewAll.getAttribute("href")).toBe("/dashboard/investigations");
   });
@@ -49,8 +49,18 @@ describe("TopInvestigations (region 5 — card 2 shell)", () => {
     render(<TopInvestigations items={items} />);
 
     const link = screen.getByRole("link", {
-      name: /Open the investigation queue/,
+      name: /Open investigation queue →/,
     });
     expect(link.getAttribute("href")).toBe("/dashboard/investigations");
+  });
+
+  it("shows each item's priority as a text-bearing badge (AC3)", () => {
+    // priority 30 bands as High; 50 bands as Med.
+    const high = { ...makeItem(1), priority: 30 };
+    const med = { ...makeItem(2), priority: 50 };
+    render(<TopInvestigations items={[high, med]} />);
+
+    expect(screen.getByText("High priority")).toBeTruthy();
+    expect(screen.getByText("Med priority")).toBeTruthy();
   });
 });

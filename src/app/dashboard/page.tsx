@@ -6,7 +6,6 @@ import Button from "@mui/material/Button";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { createClient } from "@/lib/supabase/server";
-import { logout } from "@/lib/auth/actions";
 import { getClaims } from "@/lib/claims/queries";
 import { summarize, summaryLine } from "@/lib/claims/presentation";
 import { collectHealthInputs } from "@/lib/evidence-health/signals";
@@ -21,13 +20,22 @@ import {
   parseSkill,
 } from "@/lib/demonstrated-skills/derive";
 import { getSavedDifferentiators } from "@/lib/differentiators/queries";
+import {
+  getTargetRoles,
+  getRequirementsForRoles,
+} from "@/lib/target-roles/queries";
+import { buildTargetRoleQuickList } from "@/lib/target-roles/quick-list";
+import { accountDisplayName, accountInitial } from "@/lib/auth/account";
 import PageHeading from "@/components/PageHeading";
+import StatusChip from "@/components/StatusChip";
 import ClaimsBrowser from "./ClaimsBrowser";
 import ExportButton from "./ExportButton";
+import AccountMenu from "./AccountMenu";
 import DashboardSummaryBand from "./DashboardSummaryBand";
 import EvidenceKpiRow from "./EvidenceKpiRow";
 import RoleCoverageList from "./RoleCoverageList";
 import TopInvestigations from "./TopInvestigations";
+import TargetRolesQuickList from "./TargetRolesQuickList";
 
 const PAGE_SX = {
   px: { xs: 2, md: 7 },
@@ -98,26 +106,46 @@ export default async function DashboardPage({
   const { accepted: differentiators, rejected: rejectedDifferentiators } =
     await getSavedDifferentiators(supabase, user.id);
 
+  // Target roles for the right-rail quick-list (build order 49): the user's roles with their
+  // requirement counts and provenance badges, linking to each role's overview. Derive-on-read
+  // over existing reads (RLS-scoped); nothing is written and there is no new table.
+  const targetRoles = await getTargetRoles(supabase, user.id);
+  const roleRequirements = await getRequirementsForRoles(
+    supabase,
+    targetRoles.map((role) => role.id)
+  );
+  const targetRoleQuickList = buildTargetRoleQuickList(
+    targetRoles,
+    roleRequirements
+  );
+
+  // The header account menu (build order 52): display name + avatar initial, taken only from the
+  // authenticated session (never another user's identity).
+  const displayName = accountDisplayName(user);
+
   return (
     <Box sx={PAGE_SX}>
       <Stack spacing={4}>
         <PageHeading
-          title="Your evidence profile"
+          title="Career Profile"
           subtitle={summaryLine(summary)}
           action={
-            <Stack direction="row" spacing={1.5} sx={{ flexWrap: "wrap" }}>
+            <Stack
+              direction="row"
+              spacing={1.5}
+              sx={{ flexWrap: "wrap", alignItems: "center" }}
+            >
               <Button
                 href="/dashboard/decision-records/new"
                 variant="contained"
               >
-                Add a record
+                + Add a record
               </Button>
               <ExportButton />
-              <Box component="form" action={logout}>
-                <Button type="submit" variant="text">
-                  Log out
-                </Button>
-              </Box>
+              <AccountMenu
+                displayName={displayName}
+                initial={accountInitial(displayName)}
+              />
             </Stack>
           }
         />
@@ -197,13 +225,18 @@ export default async function DashboardPage({
               aria-labelledby="dashboard-coverage-heading"
             >
               <Stack spacing={2}>
-                <Typography
-                  id="dashboard-coverage-heading"
-                  variant="h6"
-                  component="h2"
-                >
-                  Target-role coverage
-                </Typography>
+                <Box>
+                  <Typography
+                    id="dashboard-coverage-heading"
+                    variant="h6"
+                    component="h2"
+                  >
+                    Target-role coverage
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    Requirements backed by your evidence.
+                  </Typography>
+                </Box>
                 <RoleCoverageList roleCoverage={health.roleCoverage} />
               </Stack>
             </Box>
@@ -214,14 +247,43 @@ export default async function DashboardPage({
               aria-labelledby="dashboard-investigations-heading"
             >
               <Stack spacing={2}>
+                <Stack
+                  direction="row"
+                  spacing={1}
+                  sx={{ alignItems: "center" }}
+                >
+                  <Typography
+                    id="dashboard-investigations-heading"
+                    variant="h6"
+                    component="h2"
+                  >
+                    Top investigations
+                  </Typography>
+                  {investigations.length > 0 ? (
+                    <StatusChip
+                      label={`${investigations.length} open`}
+                      tone="orange"
+                    />
+                  ) : null}
+                </Stack>
+                <TopInvestigations items={investigations} />
+              </Stack>
+            </Box>
+
+            {/* Region 6 — "Your target roles" quick-list (build order 49). */}
+            <Box
+              component="section"
+              aria-labelledby="dashboard-target-roles-heading"
+            >
+              <Stack spacing={2}>
                 <Typography
-                  id="dashboard-investigations-heading"
+                  id="dashboard-target-roles-heading"
                   variant="h6"
                   component="h2"
                 >
-                  What to investigate next
+                  Your target roles
                 </Typography>
-                <TopInvestigations items={investigations} />
+                <TargetRolesQuickList roles={targetRoleQuickList} />
               </Stack>
             </Box>
           </Stack>
