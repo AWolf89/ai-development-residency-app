@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "wireshark": {
+      "command": "security/tools/wireshark-mcp/.venv/Scripts/python.exe",
+      "args": ["security/tools/wireshark-mcp/server.py"]
+    }
+  }
+}

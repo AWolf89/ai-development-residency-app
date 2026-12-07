@@ -24,5 +24,9 @@ evals/
 promptfooconfig.yaml
 promptfooconfig.agents.yaml
 
+# Week 6 security pentest tooling (standalone Node/Python scripts; reports are *.md,
+# already ignored above). Same policy as evals/ and tools/.
+security/
+
 # Generated
 next-env.d.ts

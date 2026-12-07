@@ -54,6 +54,9 @@ const eslintConfig = defineConfig([
     // Eval harness + dev tooling (vendored scripts; linted by neither ESLint nor Prettier):
     "evals/**",
     "tools/**",
+    // Week 6 security pentest tooling + reports (standalone Node/Python scripts and
+    // Markdown — not part of the Next.js app, same policy as tools/ and evals/).
+    "security/**",
   ]),
 ]);
 

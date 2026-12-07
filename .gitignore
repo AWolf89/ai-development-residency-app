@@ -59,3 +59,9 @@ next-env.d.ts
 
 # Supabase local tooling state (per-machine migration lock)
 supabase/.migration-lock.json
+
+# Security tooling: Python venv for the WireShark (tshark) MCP server
+security/tools/wireshark-mcp/.venv/
+# Captured packet traces (may contain traffic metadata)
+security/**/*.pcap
+security/**/*.pcapng
