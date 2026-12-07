@@ -32,8 +32,24 @@ function formatDate(iso: string): string {
  * One claim card. The whole card is a link to the claim's decision record (ADR-0033): the
  * record page is the single home for the claim's full history and "used in". Navigation goes
  * through the theme's `LinkBehaviour` (so it is Next client-side and keyboard-reachable).
+ *
+ * Each skill the claim proves (ADR-0020 file "skills" tags, derived server-side) shows as a chip
+ * in a footer **outside** the `CardActionArea` — build order 53. The whole card is already a link,
+ * so a chip may not be a nested interactive descendant of it (AC4); the footer sits adjacent to the
+ * link instead. Each chip is a toggle button with `aria-pressed` reflecting whether it is the active
+ * filter: clicking sets `?skill=` (combining with the facet), clicking the active skill clears it.
  */
-function ClaimCard({ claim }: { claim: Claim }) {
+function ClaimCard({
+  claim,
+  skills,
+  activeSkill,
+  onToggleSkill,
+}: {
+  claim: Claim;
+  skills: string[];
+  activeSkill: string | null;
+  onToggleSkill: (skill: string) => void;
+}) {
   const status = statusDisplay(claim.status);
   return (
     <Card
@@ -69,6 +85,39 @@ function ClaimCard({ claim }: { claim: Claim }) {
           </Typography>
         </CardContent>
       </CardActionArea>
+
+      {/* Skill chips live OUTSIDE the CardActionArea link (AC4): nested interactive controls
+          inside an <a> are invalid and unreachable. A claim with no skill tags shows no footer
+          and still links to its record (AC3). */}
+      {skills.length > 0 ? (
+        <Box
+          sx={{
+            px: 2,
+            pb: 1.5,
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 0.75,
+          }}
+          role="group"
+          aria-label={`Skills demonstrated by ${claim.title}`}
+        >
+          {skills.map((skill) => {
+            const active = skill === activeSkill;
+            return (
+              <Chip
+                key={skill}
+                size="small"
+                label={skill}
+                color={active ? "primary" : "default"}
+                variant={active ? "filled" : "outlined"}
+                aria-pressed={active}
+                aria-label={`Filter claims by ${skill}${active ? " (filtering)" : ""}`}
+                onClick={() => onToggleSkill(skill)}
+              />
+            );
+          })}
+        </Box>
+      ) : null}
     </Card>
   );
 }
@@ -90,9 +139,12 @@ function ClaimCard({ claim }: { claim: Claim }) {
 export default function ClaimsBrowser({
   claims,
   activeSkill = null,
+  skillsByClaim = {},
 }: {
   claims: Claim[];
   activeSkill?: string | null;
+  /** The skills each claim proves, keyed by `claim.id` (build order 53). Derived server-side. */
+  skillsByClaim?: Record<string, string[]>;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -106,10 +158,21 @@ export default function ClaimsBrowser({
   const preview = useMemo(() => buildClaimsPreview(visible), [visible]);
   const shown = expanded ? visible : preview.shown;
 
-  function clearSkill() {
-    router.replace(buildSkillUrl(pathname, searchParams.toString(), null), {
+  // One definition of the skill filter for both the banner and the per-card chips: the same
+  // `?skill=` param the summary-band tags use, so all three stay in sync and combine with the facet.
+  function setSkill(skill: string | null) {
+    router.replace(buildSkillUrl(pathname, searchParams.toString(), skill), {
       scroll: false,
     });
+  }
+
+  function clearSkill() {
+    setSkill(null);
+  }
+
+  // Clicking a chip applies its skill; clicking the already-active skill's chip clears the filter.
+  function toggleSkill(skill: string) {
+    setSkill(skill === activeSkill ? null : skill);
   }
 
   return (
@@ -167,7 +230,12 @@ export default function ClaimsBrowser({
           >
             {shown.map((claim) => (
               <Box component="li" key={claim.id}>
-                <ClaimCard claim={claim} />
+                <ClaimCard
+                  claim={claim}
+                  skills={skillsByClaim[claim.id] ?? []}
+                  activeSkill={activeSkill}
+                  onToggleSkill={toggleSkill}
+                />
               </Box>
             ))}
           </Stack>

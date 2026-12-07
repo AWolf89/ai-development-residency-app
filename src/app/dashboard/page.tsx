@@ -19,6 +19,7 @@ import {
   claimsForSkill,
   parseSkill,
 } from "@/lib/demonstrated-skills/derive";
+import { skillsForClaim } from "@/lib/demonstrated-skills/claim-skills";
 import { getSavedDifferentiators } from "@/lib/differentiators/queries";
 import {
   getTargetRoles,
@@ -99,6 +100,11 @@ export default async function DashboardPage({
   const shownClaims = activeSkill
     ? claimsForSkill(claims, tagsByFile, activeSkill)
     : claims;
+  // The skills each shown claim proves, for its per-card chips (build order 53). Derived here so
+  // the client component stays a Humble Object: it only renders the chips and toggles the filter.
+  const skillsByClaim = Object.fromEntries(
+    shownClaims.map((claim) => [claim.id, skillsForClaim(claim, tagsByFile)])
+  );
 
   // Differentiators (build order 48): the user's accepted, evidence-cited strengths + their
   // standing rejection list (so rejected ones are never re-suggested). Generation and curation
@@ -218,7 +224,11 @@ export default async function DashboardPage({
                   here as a claim, tagged by how well it is backed.
                 </Typography>
               ) : (
-                <ClaimsBrowser claims={shownClaims} activeSkill={activeSkill} />
+                <ClaimsBrowser
+                  claims={shownClaims}
+                  activeSkill={activeSkill}
+                  skillsByClaim={skillsByClaim}
+                />
               )}
             </Stack>
           </Box>
