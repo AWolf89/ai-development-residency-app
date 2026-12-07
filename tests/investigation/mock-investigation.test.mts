@@ -316,4 +316,53 @@ function makeDeps(
   ok(counters.saves === 0, "still nothing saved without accept");
 }
 
+// 11. F6: accepting a null-evidence finding (gap + no citations) persists the stored `unknown`
+//     verdict, so the Gap Check row reads "Unverified" (not "Development opportunity"), matching
+//     the modal. evidence_found stays false. A cited finding keeps its own verdict.
+{
+  const { deps, saved } = makeDeps({ reflect: async () => insufficientOut });
+  const r = await startInvestigation(deps, {
+    requirement: REQ,
+    searchBudget: 2,
+  });
+  ok(
+    r.finding!.verdict === "gap" && r.finding!.citations.length === 0,
+    "exhausted proposes a null-evidence (gap, no citations) finding"
+  );
+  await acceptFinding(deps, {
+    userId: "u1",
+    requirement: REQ,
+    targetRoleId: "role-1",
+    finding: r.finding!,
+  });
+  ok(
+    saved[0].verdict === "unknown",
+    "null-evidence accept persists verdict `unknown` (Unverified), not `gap`"
+  );
+  ok(
+    saved[0].evidence_found === false,
+    "null-evidence row keeps evidence_found false"
+  );
+}
+
+// 12. F6: a genuinely cited finding is persisted with its own verdict (not reframed to unknown).
+{
+  const { deps, saved } = makeDeps();
+  const r = await startInvestigation(deps, {
+    requirement: REQ,
+    searchBudget: 3,
+  });
+  await acceptFinding(deps, {
+    userId: "u1",
+    requirement: REQ,
+    targetRoleId: "role-1",
+    finding: r.finding!,
+  });
+  ok(
+    saved[0].verdict === "met",
+    "a cited met finding is stored as `met`, unchanged"
+  );
+  ok(saved[0].evidence_found === true, "cited row records evidence_found true");
+}
+
 console.log(`\n${pass} checks passed`);
