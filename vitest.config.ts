@@ -125,6 +125,7 @@ export default defineConfig({
         "src/lib/demonstrated-skills/types.ts",
         "src/lib/demonstrated-skills/derive.ts",
         "src/lib/demonstrated-skills/skill-filter-url.ts",
+        "src/lib/demonstrated-skills/claim-skills.ts",
         // Differentiators — pure core + prompt only (the server-only generate.ts/actions.ts and
         // the RLS-scoped read in queries.ts are logic-free Humble Objects, like the others).
         "src/lib/differentiators/types.ts",

@@ -150,3 +150,101 @@ describe("ClaimsBrowser skill filter (build order 47)", () => {
     expect(screen.queryByText(/Filtering by skill/)).toBeNull();
   });
 });
+
+describe("ClaimsBrowser per-claim skill chips (build order 53)", () => {
+  it("renders a toggle-button chip for each skill a claim proves (AC1/AC5)", () => {
+    render(
+      <ClaimsBrowser
+        claims={makeClaims(1)}
+        activeSkill={null}
+        skillsByClaim={{ "record-1": ["Facilitation", "Mentoring"] }}
+      />
+    );
+
+    const facilitation = screen.getByRole("button", {
+      name: /Filter claims by Facilitation/,
+    });
+    const mentoring = screen.getByRole("button", {
+      name: /Filter claims by Mentoring/,
+    });
+    // Keyboard-reachable toggle buttons, not pressed when no skill is active (AC5).
+    expect(facilitation.getAttribute("aria-pressed")).toBe("false");
+    expect(mentoring.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("clicking a chip sets ?skill= via buildSkillUrl, combining with existing params (AC2)", () => {
+    render(
+      <ClaimsBrowser
+        claims={makeClaims(1)}
+        activeSkill={null}
+        skillsByClaim={{ "record-1": ["Mentoring"] }}
+      />
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Filter claims by Mentoring/ })
+    );
+    // The mocked searchParams carry skill=Facilitation; applying Mentoring replaces it.
+    expect(replace).toHaveBeenCalledWith("/dashboard?skill=Mentoring", {
+      scroll: false,
+    });
+  });
+
+  it("clicking the active skill's chip clears the filter and marks it pressed (AC2/AC5)", () => {
+    render(
+      <ClaimsBrowser
+        claims={makeClaims(1)}
+        activeSkill="Facilitation"
+        skillsByClaim={{ "record-1": ["Facilitation"] }}
+      />
+    );
+
+    const chip = screen.getByRole("button", {
+      name: /Filter claims by Facilitation \(filtering\)/,
+    });
+    expect(chip.getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(chip);
+    // Clearing drops ?skill= entirely (no other params to keep).
+    expect(replace).toHaveBeenCalledWith("/dashboard", { scroll: false });
+  });
+
+  it("shows no chips for a claim with no skill-tagged files, and it still links to its record (AC3)", () => {
+    render(
+      <ClaimsBrowser
+        claims={makeClaims(1)}
+        activeSkill={null}
+        skillsByClaim={{ "record-1": [] }}
+      />
+    );
+
+    expect(
+      screen.queryByRole("button", { name: /Filter claims by/ })
+    ).toBeNull();
+    const link = screen.getByRole("link", {
+      name: /Open the record for Claim 1/,
+    });
+    expect(link.getAttribute("href")).toBe(
+      "/dashboard/decision-records/record-1"
+    );
+  });
+
+  it("keeps the chips outside the whole-card record link (AC4)", () => {
+    render(
+      <ClaimsBrowser
+        claims={makeClaims(1)}
+        activeSkill={null}
+        skillsByClaim={{ "record-1": ["Facilitation"] }}
+      />
+    );
+
+    const link = screen.getByRole("link", {
+      name: /Open the record for Claim 1/,
+    });
+    const chip = screen.getByRole("button", {
+      name: /Filter claims by Facilitation/,
+    });
+    // A chip nested inside the <a> would be invalid and unreachable — it must be adjacent.
+    expect(link.contains(chip)).toBe(false);
+  });
+});
