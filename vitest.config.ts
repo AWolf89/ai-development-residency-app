@@ -66,6 +66,9 @@ export default defineConfig({
         "src/lib/gap/classify.ts",
         "src/lib/gap/presentation.ts",
         "src/lib/llm/prompts/gap-classification.ts",
+        // Evidence Investigation Agent — pure modal presentation helper (the server-only
+        // orchestrator boundary is covered by tests/investigation/ via tsx; audit F6).
+        "src/lib/investigation/presentation.ts",
         // Reasoning Interview — pure FSM core + prompts only (the server-only orchestrator
         // boundary in interview/orchestrator.ts is covered by tests/interview/ via tsx, not here).
         "src/lib/interview/types.ts",
