@@ -130,6 +130,12 @@ export default defineConfig({
         "src/lib/differentiators/context.ts",
         "src/lib/differentiators/machine.ts",
         "src/lib/llm/prompts/differentiators.ts",
+        // Dashboard mockup parity (build order 49/51/52) — pure derive-on-read projections and
+        // presentation helpers only; the components are covered by RTL, and the target-role/
+        // requirement reads are logic-free Humble Objects exercised elsewhere.
+        "src/lib/target-roles/quick-list.ts",
+        "src/lib/investigations/presentation.ts",
+        "src/lib/auth/account.ts",
       ],
       thresholds: {
         lines: 80,
