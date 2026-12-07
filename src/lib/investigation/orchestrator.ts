@@ -12,6 +12,7 @@ import {
 import type { GapVerdict } from "@/lib/gap/types";
 import type { Citation, Retrieval } from "@/lib/rag/types";
 import { createInvestigation, reduce, SEARCH_HARD_CAP } from "./machine";
+import { isNullEvidence } from "./presentation";
 import { reflectOutputSchema } from "./types";
 import type {
   Finding,
@@ -102,11 +103,19 @@ export function toInvestigationAssessmentRow(
   finding: Finding,
   ctx: { userId: string; targetRoleId: string }
 ): InvestigationAssessmentRow {
+  // A null-evidence result (gap + no citations) is "searched and found nothing substantiating",
+  // which is honestly Unverified, not a Development opportunity (audit F6). Persist it as the
+  // stored `unknown` verdict so the Gap Check row reads "Unverified" — the same thing the
+  // modal now shows (findingDisplay) — instead of "Development opportunity". The Investigation
+  // Queue already treats `gap` and `unknown` alike (signals.ts), so it stays coherent either way.
+  const verdict: GapVerdict = isNullEvidence(finding)
+    ? "unknown"
+    : finding.verdict;
   return {
     user_id: ctx.userId,
     role_requirement_id: finding.requirementId,
     target_role_id: ctx.targetRoleId,
-    verdict: finding.verdict,
+    verdict,
     rationale: finding.rationale,
     citations: finding.citations,
     evidence_found: finding.citations.length > 0,

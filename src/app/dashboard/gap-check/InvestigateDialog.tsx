@@ -18,7 +18,7 @@ import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import StatusChip from "@/components/StatusChip";
-import { verdictToCategory } from "@/lib/gap/presentation";
+import { findingDisplay } from "@/lib/investigation/presentation";
 import { MODEL_VERDICTS, type ModelVerdict } from "@/lib/gap/types";
 import {
   startInvestigationAction,
@@ -34,12 +34,6 @@ const VERDICT_LABEL: Record<ModelVerdict, string> = {
   partial: "Partial",
   gap: "Gap",
 };
-
-const CONFIDENCE_LABEL = {
-  low: "Low",
-  medium: "Medium",
-  high: "High",
-} as const;
 
 /**
  * The "Investigate" affordance for one gap/unknown/partial requirement on the Gap Check
@@ -139,7 +133,9 @@ export default function InvestigateDialog({
     });
   }
 
-  const category = finding ? verdictToCategory(finding.verdict) : null;
+  // Pure helper decides the verdict chip + confidence line so a null-evidence result reads
+  // coherently (Unverified, no confidence label) instead of "Development opportunity · High" (F6).
+  const display = finding ? findingDisplay(finding) : null;
 
   return (
     <>
@@ -240,8 +236,11 @@ export default function InvestigateDialog({
                     >
                       Proposed verdict
                     </Typography>
-                    {category ? (
-                      <StatusChip label={category.label} tone={category.tone} />
+                    {display ? (
+                      <StatusChip
+                        label={display.category.label}
+                        tone={display.category.tone}
+                      />
                     ) : null}
                   </Box>
 
@@ -297,7 +296,9 @@ export default function InvestigateDialog({
                   </Box>
 
                   <Typography variant="caption" color="text.secondary">
-                    Confidence: {CONFIDENCE_LABEL[finding.confidence]} ·{" "}
+                    {display?.confidenceText
+                      ? `${display.confidenceText} · `
+                      : ""}
                     {finding.searchCount} search
                     {finding.searchCount === 1 ? "" : "es"} run
                   </Typography>
