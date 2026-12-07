@@ -1,9 +1,11 @@
 "use client";
 
+import { useState } from "react";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Stack from "@mui/material/Stack";
 import { useFormStatus } from "react-dom";
+import { newRequestId } from "@/lib/idempotency/request-id";
 import {
   acceptLearningMomentAction,
   rejectLearningMomentAction,
@@ -44,9 +46,13 @@ export default function LearningMomentGate({
 }: {
   sessionId: string;
 }) {
+  // One idempotency id per mount: the gate is gone once the moment saves, so a
+  // replayed accept is deduped while a fresh prompt gets a fresh id (PenTest F-04).
+  const [requestId] = useState(newRequestId);
   return (
     <Box component="form">
       <input type="hidden" name="session_id" value={sessionId} />
+      <input type="hidden" name="request_id" value={requestId} />
       <Actions />
     </Box>
   );

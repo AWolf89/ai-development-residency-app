@@ -19,6 +19,7 @@ import {
   resumeInterview,
 } from "@/lib/interview/orchestrator";
 import { timelineSchema } from "@/lib/interview/timeline";
+import { guardedRun } from "@/lib/idempotency/server";
 
 const PATH = "/dashboard/interview";
 
@@ -113,8 +114,17 @@ export async function acceptAction(formData: FormData): Promise<void> {
   const userId = await userIdOrRedirect();
   const sessionId = field(formData, "session_id");
   if (!sessionId) return;
+  const requestId = field(formData, "request_id");
   const deps = await defaultDeps(userId);
-  await acceptDraft(deps, { sessionId, userId });
+  // Idempotent accept (PenTest F-04): a replayed submit must not insert a second
+  // decision record. The claim guards the orchestrator's save; a duplicate is a
+  // no-op and we simply revalidate.
+  const supabase = await createClient();
+  await guardedRun(
+    supabase,
+    { requestId, userId, operation: "interview_accept_draft" },
+    () => acceptDraft(deps, { sessionId, userId })
+  );
   revalidatePath(PATH);
 }
 
@@ -148,8 +158,15 @@ export async function acceptLearningMomentAction(
   const userId = await userIdOrRedirect();
   const sessionId = field(formData, "session_id");
   if (!sessionId) return;
+  const requestId = field(formData, "request_id");
   const deps = await defaultDeps(userId);
-  await acceptLearningMoment(deps, { sessionId, userId });
+  // Idempotent accept (PenTest F-04): a replay must not save a second learning moment.
+  const supabase = await createClient();
+  await guardedRun(
+    supabase,
+    { requestId, userId, operation: "interview_accept_learning_moment" },
+    () => acceptLearningMoment(deps, { sessionId, userId })
+  );
   revalidatePath(PATH);
 }
 

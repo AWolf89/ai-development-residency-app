@@ -21,6 +21,7 @@ import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
 import { createClient } from "@/lib/supabase/client";
 import { recordUploadAction, deleteFileAction } from "@/lib/files/actions";
 import { analyzeAllAction } from "@/lib/file-analysis/actions";
+import { newRequestId } from "@/lib/idempotency/request-id";
 import {
   validateFileUpload,
   buildStoragePath,
@@ -90,7 +91,7 @@ export default function FilesManager({
     setError(null);
     setNotice(null);
     startAnalyzeAll(async () => {
-      const result = await analyzeAllAction();
+      const result = await analyzeAllAction(newRequestId());
       if (!result.ok) {
         setError(result.error);
         return;

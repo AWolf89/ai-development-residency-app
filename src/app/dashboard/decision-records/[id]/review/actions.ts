@@ -9,6 +9,7 @@ import {
   acceptReview,
 } from "@/lib/reviewer/orchestrator";
 import type { ReviewFlag, ReviewStatus } from "@/lib/reviewer/types";
+import { guardedRun } from "@/lib/idempotency/server";
 
 /**
  * Thin Server Actions for the Reviewer Agent Check. Each re-checks auth (defence in depth), builds
@@ -42,12 +43,28 @@ export async function runReviewAction(
 /** Persist the user's accepted/dismissed flags and mark the record reviewed (the HITL side effect). */
 export async function acceptReviewAction(
   recordId: string,
-  flags: ReviewFlag[]
+  flags: ReviewFlag[],
+  requestId?: string
 ): Promise<{ status: ReviewStatus }> {
-  const userId = await userIdOrRedirect();
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+  const userId = user.id;
   const deps = await defaultDeps(userId);
-  const { state } = await acceptReview(deps, { userId, recordId, flags });
+
+  // Idempotent accept (PenTest F-04): a replayed accept must not persist the flags
+  // or mark the record reviewed a second time. On a duplicate the first delivery
+  // already completed, so report the terminal "complete" status.
+  const outcome = await guardedRun(
+    supabase,
+    { requestId, userId, operation: "accept_review" },
+    () => acceptReview(deps, { userId, recordId, flags })
+  );
   revalidatePath(`/dashboard/decision-records/${recordId}/review`);
   revalidatePath("/dashboard");
-  return { status: state.status };
+  return outcome.status === "duplicate"
+    ? { status: "complete" }
+    : { status: outcome.value.state.status };
 }

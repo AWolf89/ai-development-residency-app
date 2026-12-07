@@ -11,6 +11,7 @@ import {
   type InvestigationResult,
 } from "./orchestrator";
 import type { Finding, Requirement } from "./types";
+import { guardedRun } from "@/lib/idempotency/server";
 
 /**
  * Thin Server Actions for the Evidence Investigation Agent (EIA 4). Each resolves the signed-in
@@ -34,15 +35,52 @@ async function requireUserId(): Promise<string> {
 export async function startInvestigationAction(params: {
   requirement: Requirement;
   searchBudget?: number;
+  /** Per-open idempotency id (PenTest F-04); omit from an older client (degrades to no guard). */
+  requestId?: string;
 }): Promise<InvestigationResult> {
-  const userId = await requireUserId();
-  return startInvestigation(await defaultDeps(userId), {
-    requirement: params.requirement,
-    searchBudget: params.searchBudget,
-  });
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+  const userId = user.id;
+  const deps = await defaultDeps(userId);
+
+  // Idempotent start (PenTest F-04): the ReAct search loop spends model tokens, so a
+  // replayed start of the same request id must not re-run it. On a duplicate the
+  // first delivery already produced a finding, so return a benign no-finding result
+  // (the UI shows "unchanged — try again later").
+  const outcome = await guardedRun(
+    supabase,
+    { requestId: params.requestId, userId, operation: "start_investigation" },
+    () =>
+      startInvestigation(deps, {
+        requirement: params.requirement,
+        searchBudget: params.searchBudget,
+      })
+  );
+  if (outcome.status === "duplicate") {
+    return {
+      state: {
+        status: "complete",
+        requirement: params.requirement,
+        searchBudget: 1,
+        searchCount: 0,
+        failureCount: 0,
+      },
+      finding: null,
+    };
+  }
+  return outcome.value;
 }
 
-/** Accept the (possibly edited) finding: persist it as an investigated assessment. */
+/**
+ * Accept the (possibly edited) finding: persist it as an investigated assessment.
+ *
+ * Naturally idempotent (PenTest F-04): the persist is an upsert on `role_requirement_id`, so a
+ * replay overwrites the same assessment row (no duplicate), and no model call is made here — the
+ * ReAct search ran in `startInvestigationAction`. It therefore needs no request id.
+ */
 export async function acceptFindingAction(params: {
   requirement: Requirement;
   targetRoleId: string;

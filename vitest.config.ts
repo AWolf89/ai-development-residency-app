@@ -113,8 +113,12 @@ export default defineConfig({
         "src/lib/llm/prompts/career-summary.ts",
         // Idempotency guard — pure logic only (the Supabase store.ts is a
         // logic-free Humble Object, like the per-feature repositories; PenTest F-04).
+        // server.ts carries the fallback decision + store wiring (tested with a fake
+        // client); request-id.ts is the pure client id generator (F-04 follow-up).
         "src/lib/idempotency/types.ts",
         "src/lib/idempotency/guard.ts",
+        "src/lib/idempotency/server.ts",
+        "src/lib/idempotency/request-id.ts",
       ],
       thresholds: {
         lines: 80,

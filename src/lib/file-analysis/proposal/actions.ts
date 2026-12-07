@@ -16,6 +16,7 @@ import {
 import type { ProposalResult } from "./types";
 import { findDuplicatesForDraft } from "@/lib/dedupe/server";
 import type { DuplicateCandidate } from "@/lib/dedupe/types";
+import { guardedRun } from "@/lib/idempotency/server";
 
 /**
  * Server Actions for Auto-propose project & evidence records (MVP 2 Phase 2). Deliberately split
@@ -117,6 +118,8 @@ export async function approveProposalAction(input: {
   existingProjectId?: string | null;
   records: FileProposal["records"];
   links?: { existingRecordId: string; location: string }[];
+  /** Per-open idempotency id (PenTest F-04); omit from an older client (degrades to no guard). */
+  requestId?: string;
 }): Promise<ApproveResult> {
   const supabase = await createClient();
   const {
@@ -137,11 +140,33 @@ export async function approveProposalAction(input: {
   }
 
   try {
-    const result = await approveProposal(parsed.data);
+    // Idempotent approve (PenTest F-04): a replayed approve must not create a
+    // second project + duplicate records. Validate first (above) so an invalid or
+    // empty proposal never consumes the id.
+    const outcome = await guardedRun(
+      supabase,
+      {
+        requestId: input.requestId,
+        userId: user.id,
+        operation: "approve_proposal",
+      },
+      () => approveProposal(parsed.data)
+    );
     revalidatePath("/dashboard/files");
     revalidatePath("/dashboard");
     revalidatePath("/dashboard/projects");
-    return { ok: true, result };
+    if (outcome.status === "duplicate") {
+      // The first delivery already saved. We don't re-read its ids here; report a
+      // benign success so the dialog closes without creating anything new.
+      return {
+        ok: true,
+        result: {
+          projectId: parsed.data.existingProjectId ?? null,
+          recordIds: [],
+        },
+      };
+    }
+    return { ok: true, result: outcome.value };
   } catch (err) {
     console.error("saving proposal failed", err);
     const error =
