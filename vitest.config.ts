@@ -119,6 +119,17 @@ export default defineConfig({
         "src/lib/idempotency/guard.ts",
         "src/lib/idempotency/server.ts",
         "src/lib/idempotency/request-id.ts",
+        // Top Demonstrated Skills — pure derive-on-read projection + URL builder (the file-tag
+        // read in file-analysis/queries.ts is a logic-free Humble Object, exercised elsewhere).
+        "src/lib/demonstrated-skills/types.ts",
+        "src/lib/demonstrated-skills/derive.ts",
+        "src/lib/demonstrated-skills/skill-filter-url.ts",
+        // Differentiators — pure core + prompt only (the server-only generate.ts/actions.ts and
+        // the RLS-scoped read in queries.ts are logic-free Humble Objects, like the others).
+        "src/lib/differentiators/types.ts",
+        "src/lib/differentiators/context.ts",
+        "src/lib/differentiators/machine.ts",
+        "src/lib/llm/prompts/differentiators.ts",
       ],
       thresholds: {
         lines: 80,
