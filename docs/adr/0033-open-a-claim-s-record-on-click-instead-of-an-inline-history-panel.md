@@ -38,18 +38,22 @@ inline side-panel) and changes what every claim card does on click.
 
 ## Considered Options
 
-* **Navigate to the record on click.** Drop the inline history side-panel; each claim card is
-  a link to `/dashboard/decision-records/[id]`, where history and "used in" already live.
-* **Keep the inline side-panel** (status quo): clicking a claim selects it and shows its
-  history/"used in" beside the list.
-* **A dialog/drawer on click**: open history in an overlay instead of a side-panel.
+* Navigate to the record on click; remove the inline history side-panel
+* Keep the inline side-panel (status quo)
+* Open history in a dialog/drawer on click
+
+Where each claim card is a link to `/dashboard/decision-records/[id]` (option 1); or clicking a
+claim selects it and shows its history/"used in" beside the list (option 2, the shipped ADR-0015
+behaviour); or history opens in an overlay instead of a side-panel (option 3).
 
 ## Decision Outcome
 
-Chosen option: **navigate to the record on click.** The inline history side-panel is removed;
-each claim card becomes a single link to its decision record. This realises the ADR-0032
-mockup and removes a duplicate surface rather than maintaining two places that show a claim's
-history.
+Chosen option: "Navigate to the record on click; remove the inline history side-panel", because
+the decision record is already the single home for a claim's full history and "used in", so each
+claim card becoming one link to its record realises the ADR-0032 mockup and removes a duplicate
+surface rather than maintaining two places that show a claim's history. ADR-0015's data model
+(claim = projection over `decision_records`) is retained; only its inline-panel presentation is
+superseded.
 
 1. **The claim card is a link.** The whole card navigates to
    `/dashboard/decision-records/[id]` (through the theme's `LinkBehaviour`, so it is Next
