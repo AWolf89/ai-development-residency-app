@@ -198,13 +198,19 @@ export default async function DashboardPage({
           {/* Region 3 — claims panel. */}
           <Box component="section" aria-labelledby="dashboard-claims-heading">
             <Stack spacing={2}>
-              <Typography
-                id="dashboard-claims-heading"
-                variant="h6"
-                component="h2"
-              >
-                Your claims
-              </Typography>
+              <Box>
+                <Typography
+                  id="dashboard-claims-heading"
+                  variant="h6"
+                  component="h2"
+                >
+                  Your claims
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  Filter by competency. Each claim links to the records behind
+                  it.
+                </Typography>
+              </Box>
               {claims.length === 0 ? (
                 <Typography variant="body2" color="text.secondary">
                   No claims yet. Add a decision record — from an interview, an
