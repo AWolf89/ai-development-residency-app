@@ -30,6 +30,7 @@ import {
   newQuestions,
 } from "@/lib/file-analysis/proposal/machine";
 import { contributionLabel } from "@/lib/provenance/types";
+import { newRequestId } from "@/lib/idempotency/request-id";
 import { findMatchingProjectId } from "@/lib/projects/match";
 import type { ProjectOption } from "@/components/ProjectPicker";
 import { brand } from "@/theme-tokens";
@@ -100,6 +101,12 @@ export default function ProposeRecordsDialog({
   const [saving, startSaving] = useTransition();
   const [phase, setPhase] = useState<Phase>("review");
   const [error, setError] = useState<string | null>(null);
+
+  // One idempotency id per proposal session (set in openAndPropose). The dialog can
+  // be reopened on the same mount, so the id is refreshed per open, not per mount —
+  // a legitimate second approval gets its own id, while a retry within one open
+  // reuses it (PenTest F-04).
+  const [requestId, setRequestId] = useState("");
 
   const [project, setProject] = useState<ProposedProject | null>(null);
   // The project selector's value (card 33): a real project id (attach to existing), CREATE_NEW
@@ -219,6 +226,7 @@ export default function ProposeRecordsDialog({
 
   function openAndPropose() {
     setError(null);
+    setRequestId(newRequestId());
     setProject(null);
     setProjectChoice(CREATE_NEW);
     setRecords([]);
@@ -314,6 +322,7 @@ export default function ProposeRecordsDialog({
         existingProjectId,
         records: chosenRecords,
         links,
+        requestId,
       });
       if (!res.ok) {
         setError(res.error);

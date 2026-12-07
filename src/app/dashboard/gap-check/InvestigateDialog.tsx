@@ -26,6 +26,7 @@ import {
   rejectFindingAction,
 } from "@/lib/investigation/actions";
 import type { Finding } from "@/lib/investigation/types";
+import { newRequestId } from "@/lib/idempotency/request-id";
 import { brand } from "@/theme-tokens";
 
 const VERDICT_LABEL: Record<ModelVerdict, string> = {
@@ -81,7 +82,10 @@ export default function InvestigateDialog({
     setOpen(true);
     startLoading(async () => {
       try {
-        const result = await startInvestigationAction({ requirement });
+        const result = await startInvestigationAction({
+          requirement,
+          requestId: newRequestId(),
+        });
         if (result.finding) {
           setFinding(result.finding);
         } else {

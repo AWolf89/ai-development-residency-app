@@ -10,6 +10,7 @@ import {
   type BatchSummary,
 } from "./orchestrator";
 import { saveFileAnalysis } from "./persistence";
+import { guardedRun } from "@/lib/idempotency/server";
 import {
   proposedTagSchema,
   type ClarifyingQuestion,
@@ -111,7 +112,9 @@ export type BatchResult =
   { ok: true; summary: BatchSummary } | { ok: false; error: string };
 
 /** Batch "Analyze all": analyze every not-yet-analyzed file; auto-tag the confident ones. */
-export async function analyzeAllAction(): Promise<BatchResult> {
+export async function analyzeAllAction(
+  requestId?: string
+): Promise<BatchResult> {
   const supabase = await createClient();
   const {
     data: { user },
@@ -119,9 +122,23 @@ export async function analyzeAllAction(): Promise<BatchResult> {
   if (!user) redirect("/login");
 
   try {
-    const summary = await analyzeAllForCurrentUser();
+    // Idempotent batch (PenTest F-04): a replayed click must not re-run the model
+    // over the same files and double-charge. A fresh click sends a new id, so a
+    // legitimate re-run (after more files are added) is never blocked.
+    const outcome = await guardedRun(
+      supabase,
+      { requestId, userId: user.id, operation: "analyze_all_files" },
+      () => analyzeAllForCurrentUser()
+    );
     revalidatePath("/dashboard/files");
-    return { ok: true, summary };
+    if (outcome.status === "duplicate") {
+      // The first delivery already analyzed these files — nothing new to do.
+      return {
+        ok: true,
+        summary: { processed: 0, autoTagged: 0, needsReview: 0, failed: 0 },
+      };
+    }
+    return { ok: true, summary: outcome.value };
   } catch (err) {
     console.error("batch file analysis failed", err);
     return {

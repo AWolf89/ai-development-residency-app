@@ -4,7 +4,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { saveLearningMoment } from "@/lib/learning-moments/save";
+import { validateLearningMoment } from "@/lib/learning-moments/validation";
 import { createSupabaseLearningMomentRepository } from "@/lib/learning-moments/repository";
+import { guardedRun } from "@/lib/idempotency/server";
 
 /**
  * Result shape returned to the form via `useActionState`. `error` shows a problem (e.g. a
@@ -51,24 +53,41 @@ export async function saveLearningMomentAction(
   const fileId = field(formData, "file_id") || null;
   const recordId = field(formData, "record_id") || null;
   const projectId = field(formData, "project_id") || null;
+  const requestId = field(formData, "request_id");
+
+  // Validate BEFORE claiming an idempotency id (PenTest F-04): a validation failure
+  // must not consume the request id, or a corrected resubmit from the same form
+  // would be wrongly treated as a duplicate (AC4 + AC3).
+  const validated = validateLearningMoment(input);
+  if (!validated.ok) {
+    return { error: validated.error };
+  }
 
   const repo = createSupabaseLearningMomentRepository(supabase);
 
-  let result;
   try {
-    result = await saveLearningMoment(repo, {
-      userId: user.id,
-      input,
-      fileId,
-      recordId,
-      projectId,
-    });
+    const outcome = await guardedRun(
+      supabase,
+      { requestId, userId: user.id, operation: "save_learning_moment" },
+      () =>
+        saveLearningMoment(repo, {
+          userId: user.id,
+          input,
+          fileId,
+          recordId,
+          projectId,
+        })
+    );
+    // A duplicate means the first delivery already saved — report success (AC1).
+    if (outcome.status === "duplicate") {
+      return { notice: "Saved." };
+    }
+    // Post-validation the save should not return ok:false, but surface it if it does.
+    if (!outcome.value.ok) {
+      return { error: outcome.value.error };
+    }
   } catch {
     return { error: "Could not save your learning moment. Please try again." };
-  }
-
-  if (!result.ok) {
-    return { error: result.error };
   }
 
   revalidatePath("/dashboard");

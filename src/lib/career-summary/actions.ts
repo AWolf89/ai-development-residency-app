@@ -56,7 +56,15 @@ export async function generateCareerSummaryAction(): Promise<GenerateResult> {
 
 export type SaveResult = { ok: true } | { ok: false; error: string };
 
-/** The explicit accept: persist the summary the user confirmed. The only write in this feature. */
+/**
+ * The explicit accept: persist the summary the user confirmed. The only write in this feature.
+ *
+ * Naturally idempotent (PenTest F-04): this is an upsert keyed on the profile's primary key, so a
+ * replayed save overwrites the same row with the same value — no duplicate row is possible — and
+ * the model call lives in the separate `generateCareerSummaryAction`, so a replay spends nothing.
+ * It therefore needs no `processed_requests` request id (R2 "Natural Idempotency"); adding one
+ * would be redundant machinery (CLAUDE.md anti-cargo-cult clause).
+ */
 export async function saveCareerSummaryAction(
   summary: string
 ): Promise<SaveResult> {

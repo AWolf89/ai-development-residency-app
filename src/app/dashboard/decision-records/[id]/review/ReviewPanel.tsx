@@ -11,6 +11,7 @@ import Chip from "@mui/material/Chip";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import type { FlagSeverity, ReviewFlag } from "@/lib/reviewer/types";
+import { newRequestId } from "@/lib/idempotency/request-id";
 import { runReviewAction, acceptReviewAction } from "./actions";
 
 const DIMENSION_LABEL: Record<ReviewFlag["dimension"], string> = {
@@ -65,6 +66,9 @@ export default function ReviewPanel({
     initialProposal ? initialProposal.flags : priorFlags
   );
   const [error, setError] = useState<string | null>(null);
+  // One idempotency id per mount: the accept button disappears on success, so a
+  // genuine re-review comes from a fresh mount with a fresh id (PenTest F-04).
+  const [requestId] = useState(newRequestId);
 
   const run = () => {
     setError(null);
@@ -100,7 +104,7 @@ export default function ReviewPanel({
     setError(null);
     startTransition(async () => {
       try {
-        await acceptReviewAction(recordId, flags);
+        await acceptReviewAction(recordId, flags, requestId);
         setPhase("done");
         onAccepted?.();
       } catch {

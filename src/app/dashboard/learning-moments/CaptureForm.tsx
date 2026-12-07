@@ -14,6 +14,7 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { saveLearningMomentAction } from "./actions";
 import { validateLearningMoment } from "@/lib/learning-moments/validation";
+import { newRequestId } from "@/lib/idempotency/request-id";
 import {
   allKindPresentations,
   presentationFor,
@@ -47,6 +48,9 @@ export default function CaptureForm({
   const [roleId, setRoleId] = useState("");
   const [projectId, setProjectId] = useState("");
   const [clientError, setClientError] = useState<string | null>(null);
+  // One idempotency id per mount; the form unmounts to a success view on save, so a
+  // new capture gets a fresh mount and id (PenTest F-04).
+  const [requestId] = useState(newRequestId);
   const [state, formAction, pending] = useActionState(
     saveLearningMomentAction,
     undefined
@@ -97,6 +101,7 @@ export default function CaptureForm({
       <input type="hidden" name="file_id" value={fileId} />
       <input type="hidden" name="target_role_id" value={roleId} />
       <input type="hidden" name="project_id" value={projectId} />
+      <input type="hidden" name="request_id" value={requestId} />
 
       <Stack spacing={2.5}>
         <FormControl fullWidth>

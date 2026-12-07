@@ -11,6 +11,7 @@ import {
   classifyRoleRequirements,
   saveAssessments,
 } from "@/lib/gap/classifier";
+import { guardedRun } from "@/lib/idempotency/server";
 
 /**
  * Run the grounded gap check for one target role on demand (ADR-0012): classify every
@@ -25,6 +26,7 @@ export async function runGapCheck(formData: FormData): Promise<void> {
   if (!roleId) {
     return;
   }
+  const requestId = String(formData.get("request_id") ?? "");
 
   const supabase = await createClient();
   const {
@@ -45,10 +47,20 @@ export async function runGapCheck(formData: FormData): Promise<void> {
     return;
   }
 
-  const gaps = await classifyRoleRequirements(
-    requirements.map((req) => ({ id: req.id, text: req.requirement_text }))
+  // Idempotent run (PenTest F-04): one model call per requirement, so a replayed
+  // submit of the same request id must not re-classify and double-charge. The id
+  // is claimed only here — after the ownership/empty-set early returns — so those
+  // never consume it.
+  await guardedRun(
+    supabase,
+    { requestId, userId: user.id, operation: "run_gap_check" },
+    async () => {
+      const gaps = await classifyRoleRequirements(
+        requirements.map((req) => ({ id: req.id, text: req.requirement_text }))
+      );
+      await saveAssessments(gaps, { userId: user.id, targetRoleId: roleId });
+    }
   );
-  await saveAssessments(gaps, { userId: user.id, targetRoleId: roleId });
 
   revalidatePath("/dashboard/gap-check");
 }
