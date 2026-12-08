@@ -68,7 +68,10 @@ describe("DeleteProjectSection (card 40, PR-T4)", () => {
   });
 
   it("surfaces an error and does not redirect when the action fails", async () => {
-    deleteMock.mockResolvedValue({ ok: false, error: "Could not delete that project." });
+    deleteMock.mockResolvedValue({
+      ok: false,
+      error: "Could not delete that project.",
+    });
     render(<DeleteProjectSection projectId="p1" />);
     fireEvent.click(screen.getByRole("button", { name: /delete project/i }));
     fireEvent.click(screen.getByRole("button", { name: /^delete$/i }));

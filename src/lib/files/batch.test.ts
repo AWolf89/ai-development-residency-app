@@ -49,7 +49,10 @@ describe("planBatchUpload (card 39, PR-T1)", () => {
       pick({ name: "ok2.png", type: "image/png" }),
     ]);
 
-    expect(plan.accepted.map((f) => f.fileName)).toEqual(["ok1.pdf", "ok2.png"]);
+    expect(plan.accepted.map((f) => f.fileName)).toEqual([
+      "ok1.pdf",
+      "ok2.png",
+    ]);
     expect(plan.rejected).toHaveLength(1);
     expect(plan.rejected[0].fileName).toBe("virus.exe");
     expect(plan.rejected[0].error).toMatch(/type isn't supported/i);
@@ -73,12 +76,19 @@ describe("planBatchUpload (card 39, PR-T1)", () => {
     const longName = "a".repeat(MAX_FILE_NAME_LENGTH) + ".pdf"; // > the cap
     const plan = planBatchUpload([
       pick({ name: "fine.pdf", type: "application/pdf", size: 1_000 }),
-      pick({ name: "huge.pdf", type: "application/pdf", size: MAX_FILE_BYTES + 1 }),
+      pick({
+        name: "huge.pdf",
+        type: "application/pdf",
+        size: MAX_FILE_BYTES + 1,
+      }),
       pick({ name: longName, type: "application/pdf", size: 1_000 }),
     ]);
 
     expect(plan.accepted.map((f) => f.fileName)).toEqual(["fine.pdf"]);
-    expect(plan.rejected.map((f) => f.fileName)).toEqual(["huge.pdf", longName]);
+    expect(plan.rejected.map((f) => f.fileName)).toEqual([
+      "huge.pdf",
+      longName,
+    ]);
     expect(plan.rejected[0].error).toMatch(/too large/i);
     expect(plan.rejected[1].error).toMatch(/too long/i);
   });
@@ -90,7 +100,10 @@ describe("planBatchUpload (card 39, PR-T1)", () => {
     ]);
 
     expect(plan.rejected).toEqual([]);
-    expect(plan.accepted.map((f) => f.fileName)).toEqual(["dup.pdf", "dup.pdf"]);
+    expect(plan.accepted.map((f) => f.fileName)).toEqual([
+      "dup.pdf",
+      "dup.pdf",
+    ]);
   });
 });
 

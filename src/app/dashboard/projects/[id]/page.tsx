@@ -286,32 +286,32 @@ export default async function ProjectHubPage({
                   sx={{ listStyle: "none", m: 0, p: 0 }}
                 >
                   {hub.files.map((f) => (
-                  <Stack
-                    key={f.id}
-                    component="li"
-                    direction="row"
-                    spacing={1}
-                    sx={{
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      py: 1,
-                      borderBottom: `1px solid ${brand.hairline}`,
-                      "&:last-of-type": { borderBottom: "none" },
-                    }}
-                  >
-                    <Typography variant="body2">{f.name}</Typography>
-                    <Link
-                      href={`/dashboard/files/${f.id}`}
+                    <Stack
+                      key={f.id}
+                      component="li"
+                      direction="row"
+                      spacing={1}
                       sx={{
-                        color: brand.accentText,
-                        fontWeight: 600,
-                        flexShrink: 0,
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        py: 1,
+                        borderBottom: `1px solid ${brand.hairline}`,
+                        "&:last-of-type": { borderBottom: "none" },
                       }}
                     >
-                      Open →
-                    </Link>
-                  </Stack>
-                ))}
+                      <Typography variant="body2">{f.name}</Typography>
+                      <Link
+                        href={`/dashboard/files/${f.id}`}
+                        sx={{
+                          color: brand.accentText,
+                          fontWeight: 600,
+                          flexShrink: 0,
+                        }}
+                      >
+                        Open →
+                      </Link>
+                    </Stack>
+                  ))}
                 </Stack>
               ) : (
                 <EmptyLine>No files assigned to this project yet.</EmptyLine>

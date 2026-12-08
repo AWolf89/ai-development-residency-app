@@ -144,7 +144,9 @@ export default function EvidenceDropzone({
               multiple
               hidden
               aria-label="Add files"
-              onChange={(e) => void handleFiles(Array.from(e.target.files ?? []))}
+              onChange={(e) =>
+                void handleFiles(Array.from(e.target.files ?? []))
+              }
             />
           </Button>
         </Box>
