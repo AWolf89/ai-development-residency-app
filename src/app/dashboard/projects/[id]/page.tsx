@@ -17,6 +17,7 @@ import StatusChip from "@/components/StatusChip";
 import PageHeading from "@/components/PageHeading";
 import { brand } from "@/theme-tokens";
 import ProjectActions from "./ProjectActions";
+import EvidenceUploader from "./EvidenceUploader";
 import { ProjectHealthBar, ProjectHealthLegend } from "../ProjectHealthBar";
 
 const PAGE_SX = {
@@ -276,43 +277,46 @@ export default async function ProjectHubPage({
           <Section
             title={`Evidence (${sourceCount} source${sourceCount === 1 ? "" : "s"})`}
           >
-            {hub.files.length > 0 ? (
-              <Stack
-                component="ul"
-                spacing={0}
-                sx={{ listStyle: "none", m: 0, p: 0 }}
-              >
-                {hub.files.map((f) => (
-                  <Stack
-                    key={f.id}
-                    component="li"
-                    direction="row"
-                    spacing={1}
-                    sx={{
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      py: 1,
-                      borderBottom: `1px solid ${brand.hairline}`,
-                      "&:last-of-type": { borderBottom: "none" },
-                    }}
-                  >
-                    <Typography variant="body2">{f.name}</Typography>
-                    <Link
-                      href={`/dashboard/files/${f.id}`}
+            <Stack spacing={2}>
+              <EvidenceUploader userId={user.id} projectId={project.id} />
+              {hub.files.length > 0 ? (
+                <Stack
+                  component="ul"
+                  spacing={0}
+                  sx={{ listStyle: "none", m: 0, p: 0 }}
+                >
+                  {hub.files.map((f) => (
+                    <Stack
+                      key={f.id}
+                      component="li"
+                      direction="row"
+                      spacing={1}
                       sx={{
-                        color: brand.accentText,
-                        fontWeight: 600,
-                        flexShrink: 0,
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        py: 1,
+                        borderBottom: `1px solid ${brand.hairline}`,
+                        "&:last-of-type": { borderBottom: "none" },
                       }}
                     >
-                      Open →
-                    </Link>
-                  </Stack>
-                ))}
-              </Stack>
-            ) : (
-              <EmptyLine>No files assigned to this project yet.</EmptyLine>
-            )}
+                      <Typography variant="body2">{f.name}</Typography>
+                      <Link
+                        href={`/dashboard/files/${f.id}`}
+                        sx={{
+                          color: brand.accentText,
+                          fontWeight: 600,
+                          flexShrink: 0,
+                        }}
+                      >
+                        Open →
+                      </Link>
+                    </Stack>
+                  ))}
+                </Stack>
+              ) : (
+                <EmptyLine>No files assigned to this project yet.</EmptyLine>
+              )}
+            </Stack>
           </Section>
 
           <Section title="Decisions">
