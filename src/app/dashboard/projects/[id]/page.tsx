@@ -7,7 +7,10 @@ import Link from "@mui/material/Link";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { createClient } from "@/lib/supabase/server";
-import { getProject, getProjectHub } from "@/lib/projects/queries";
+import { getProject, getProjectHub, getProjects } from "@/lib/projects/queries";
+import { getUserFiles } from "@/lib/decision-records/queries";
+import { getFiles } from "@/lib/files/queries";
+import { getTargetRoles } from "@/lib/target-roles/queries";
 import {
   CLAIM_BADGE_META,
   DISPLAY_STATUS_META,
@@ -18,6 +21,8 @@ import PageHeading from "@/components/PageHeading";
 import { brand } from "@/theme-tokens";
 import ProjectActions from "./ProjectActions";
 import EvidenceUploader from "./EvidenceUploader";
+import AddDecisionDialogButton from "./AddDecisionDialogButton";
+import AddLearningMomentDialogButton from "./AddLearningMomentDialogButton";
 import { ProjectHealthBar, ProjectHealthLegend } from "../ProjectHealthBar";
 
 const PAGE_SX = {
@@ -126,10 +131,31 @@ export default async function ProjectHubPage({
     redirect("/login");
   }
 
-  const hub = await getProjectHub(supabase, user.id, id);
+  // Fetch the hub alongside the data the in-section "+ Add" dialogs need (card 38): the
+  // existing create forms are pre-scoped to this project. All reads are RLS-scoped to the
+  // signed-in user, so a project they do not own is never reachable here.
+  const [hub, decisionFiles, momentFiles, roleRows, projectRows] =
+    await Promise.all([
+      getProjectHub(supabase, user.id, id),
+      getUserFiles(supabase, user.id),
+      getFiles(supabase, user.id),
+      getTargetRoles(supabase, user.id),
+      getProjects(supabase, user.id),
+    ]);
   if (!hub) {
     notFound();
   }
+
+  const projectOptions = projectRows.map((p) => ({ id: p.id, name: p.name }));
+  const momentFileOptions = momentFiles.map((f) => ({
+    id: f.id,
+    file_name: f.file_name,
+  }));
+  const roleOptions = roleRows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    company: r.company,
+  }));
 
   const { project, status, health, sourceCount } = hub;
   const statusMeta = DISPLAY_STATUS_META[status];
@@ -320,32 +346,40 @@ export default async function ProjectHubPage({
           </Section>
 
           <Section title="Decisions">
-            {hub.decisions.length > 0 ? (
-              <Stack
-                component="ul"
-                spacing={1}
-                sx={{ listStyle: "none", m: 0, p: 0 }}
-              >
-                {hub.decisions.map((d) => (
-                  <Typography
-                    component="li"
-                    variant="body2"
-                    key={d.id}
-                    sx={{ lineHeight: 1.5 }}
-                  >
-                    <Link
-                      href={`/dashboard/decision-records/${d.id}`}
-                      sx={{ fontWeight: 600 }}
+            <Stack spacing={1.5}>
+              {hub.decisions.length > 0 ? (
+                <Stack
+                  component="ul"
+                  spacing={1}
+                  sx={{ listStyle: "none", m: 0, p: 0 }}
+                >
+                  {hub.decisions.map((d) => (
+                    <Typography
+                      component="li"
+                      variant="body2"
+                      key={d.id}
+                      sx={{ lineHeight: 1.5 }}
                     >
-                      {d.title}
-                    </Link>{" "}
-                    — {d.decision}
-                  </Typography>
-                ))}
-              </Stack>
-            ) : (
-              <EmptyLine>No decisions recorded yet.</EmptyLine>
-            )}
+                      <Link
+                        href={`/dashboard/decision-records/${d.id}`}
+                        sx={{ fontWeight: 600 }}
+                      >
+                        {d.title}
+                      </Link>{" "}
+                      — {d.decision}
+                    </Typography>
+                  ))}
+                </Stack>
+              ) : (
+                <EmptyLine>No decisions recorded yet.</EmptyLine>
+              )}
+              <AddDecisionDialogButton
+                label="+ Add decision"
+                projectId={project.id}
+                files={decisionFiles}
+                projects={projectOptions}
+              />
+            </Stack>
           </Section>
 
           <Section title="Outcomes" wide>
@@ -375,58 +409,75 @@ export default async function ProjectHubPage({
           </Section>
 
           <Section title="Learning">
-            {hub.moments.length > 0 ? (
-              <Stack
-                component="ul"
-                spacing={0.5}
-                sx={{ listStyle: "none", m: 0, p: 0 }}
-              >
-                {hub.moments.map((m) => (
-                  <Typography component="li" variant="body2" key={m.id}>
-                    {m.kind}
-                  </Typography>
-                ))}
-              </Stack>
-            ) : (
-              <EmptyLine>No learning moments linked yet.</EmptyLine>
-            )}
+            <Stack spacing={1.5}>
+              {hub.moments.length > 0 ? (
+                <Stack
+                  component="ul"
+                  spacing={0.5}
+                  sx={{ listStyle: "none", m: 0, p: 0 }}
+                >
+                  {hub.moments.map((m) => (
+                    <Typography component="li" variant="body2" key={m.id}>
+                      {m.kind}
+                    </Typography>
+                  ))}
+                </Stack>
+              ) : (
+                <EmptyLine>No learning moments linked yet.</EmptyLine>
+              )}
+              <AddLearningMomentDialogButton
+                projectId={project.id}
+                files={momentFileOptions}
+                roles={roleOptions}
+              />
+            </Stack>
           </Section>
 
           <Section title={`Claims (${hub.claims.length})`}>
-            {hub.claims.length > 0 ? (
-              <Stack
-                component="ul"
-                spacing={0}
-                sx={{ listStyle: "none", m: 0, p: 0 }}
-              >
-                {hub.claims.map((c) => (
-                  <Stack
-                    key={c.id}
-                    component="li"
-                    direction="row"
-                    spacing={1}
-                    sx={{
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      py: 1,
-                      borderBottom: `1px solid ${brand.hairline}`,
-                      "&:last-of-type": { borderBottom: "none" },
-                    }}
-                  >
-                    <Link
-                      href={`/dashboard/decision-records/${c.id}`}
-                      variant="body2"
-                      sx={{ minWidth: 0 }}
+            <Stack spacing={1.5}>
+              {hub.claims.length > 0 ? (
+                <Stack
+                  component="ul"
+                  spacing={0}
+                  sx={{ listStyle: "none", m: 0, p: 0 }}
+                >
+                  {hub.claims.map((c) => (
+                    <Stack
+                      key={c.id}
+                      component="li"
+                      direction="row"
+                      spacing={1}
+                      sx={{
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        py: 1,
+                        borderBottom: `1px solid ${brand.hairline}`,
+                        "&:last-of-type": { borderBottom: "none" },
+                      }}
                     >
-                      {c.title}
-                    </Link>
-                    <ClaimBadgeChip badge={c.badge} />
-                  </Stack>
-                ))}
-              </Stack>
-            ) : (
-              <EmptyLine>No claims in this project yet.</EmptyLine>
-            )}
+                      <Link
+                        href={`/dashboard/decision-records/${c.id}`}
+                        variant="body2"
+                        sx={{ minWidth: 0 }}
+                      >
+                        {c.title}
+                      </Link>
+                      <ClaimBadgeChip badge={c.badge} />
+                    </Stack>
+                  ))}
+                </Stack>
+              ) : (
+                <EmptyLine>No claims in this project yet.</EmptyLine>
+              )}
+              {/* A claim is a projection over a decision record (ADR-0015): "+ Add claim"
+                  opens the same decision-record create flow, pre-scoped to this project. */}
+              <AddDecisionDialogButton
+                label="+ Add claim"
+                projectId={project.id}
+                files={decisionFiles}
+                projects={projectOptions}
+              />
+            </Stack>
           </Section>
 
           <Section title="Open questions" wide>
