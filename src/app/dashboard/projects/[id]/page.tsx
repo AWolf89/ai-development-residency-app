@@ -17,6 +17,7 @@ import StatusChip from "@/components/StatusChip";
 import PageHeading from "@/components/PageHeading";
 import { brand } from "@/theme-tokens";
 import ProjectActions from "./ProjectActions";
+import EvidenceUploader from "./EvidenceUploader";
 import { ProjectHealthBar, ProjectHealthLegend } from "../ProjectHealthBar";
 
 const PAGE_SX = {
@@ -276,13 +277,15 @@ export default async function ProjectHubPage({
           <Section
             title={`Evidence (${sourceCount} source${sourceCount === 1 ? "" : "s"})`}
           >
-            {hub.files.length > 0 ? (
-              <Stack
-                component="ul"
-                spacing={0}
-                sx={{ listStyle: "none", m: 0, p: 0 }}
-              >
-                {hub.files.map((f) => (
+            <Stack spacing={2}>
+              <EvidenceUploader userId={user.id} projectId={project.id} />
+              {hub.files.length > 0 ? (
+                <Stack
+                  component="ul"
+                  spacing={0}
+                  sx={{ listStyle: "none", m: 0, p: 0 }}
+                >
+                  {hub.files.map((f) => (
                   <Stack
                     key={f.id}
                     component="li"
@@ -309,10 +312,11 @@ export default async function ProjectHubPage({
                     </Link>
                   </Stack>
                 ))}
-              </Stack>
-            ) : (
-              <EmptyLine>No files assigned to this project yet.</EmptyLine>
-            )}
+                </Stack>
+              ) : (
+                <EmptyLine>No files assigned to this project yet.</EmptyLine>
+              )}
+            </Stack>
           </Section>
 
           <Section title="Decisions">

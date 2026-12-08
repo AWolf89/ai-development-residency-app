@@ -35,6 +35,10 @@ export default defineConfig({
         "src/lib/files/mappers.ts",
         "src/lib/files/record.ts",
         "src/lib/files/preview.ts",
+        // Multi-file upload batch planner — pure partition + summary (card 39, ADR-0034).
+        // The dropzone component, the upload-evidence-file glue, and the Server Actions
+        // are logic-free boundaries, exercised by RTL / left to live, like the others.
+        "src/lib/files/batch.ts",
         "src/lib/decision-records/mappers.ts",
         "src/lib/decision-records/save.ts",
         "src/lib/target-roles/extract.ts",

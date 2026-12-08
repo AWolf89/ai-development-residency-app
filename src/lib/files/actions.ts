@@ -19,6 +19,8 @@ import { createSupabaseFileHubRepository } from "./hub-repository";
 export type FileActionState = {
   error?: string;
   notice?: string;
+  /** The new file's id, returned on a successful upload so the client can assign it. */
+  id?: string;
 };
 
 export type RecordUploadInput = {
@@ -79,7 +81,7 @@ export async function recordUploadAction(
   }
 
   revalidatePath("/dashboard/files");
-  return { notice: "Uploaded." };
+  return { notice: "Uploaded.", id: result.id };
 }
 
 /**

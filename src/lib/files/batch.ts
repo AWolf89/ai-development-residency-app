@@ -23,8 +23,13 @@ export type PickedFile = {
   size: number;
 };
 
-/** A file that passed the gate, carrying the normalised metadata the upload needs. */
-export type AcceptedFile = {
+/**
+ * A file that passed the gate: the normalised metadata plus the original source item
+ * (`file`), so the caller can upload the very object it handed in. Generic over the
+ * source type so a browser `File` carries through unchanged.
+ */
+export type AcceptedFile<T extends PickedFile = PickedFile> = {
+  file: T;
   fileName: string;
   mimeType: string;
   sizeBytes: number;
@@ -37,8 +42,8 @@ export type RejectedFile = {
 };
 
 /** The partition of a dropped/selected batch, each side in the original order. */
-export type BatchPlan = {
-  accepted: AcceptedFile[];
+export type BatchPlan<T extends PickedFile = PickedFile> = {
+  accepted: AcceptedFile<T>[];
   rejected: RejectedFile[];
 };
 
@@ -46,10 +51,13 @@ export type BatchPlan = {
  * Split a picked batch into accepted and rejected, preserving the original order in
  * each list. Each file is validated exactly as a single upload would be (mime inferred
  * from name + reported type, then `validateFileUpload`). No deduplication and no
- * reordering — duplicate names are each kept.
+ * reordering — duplicate names are each kept. Each accepted entry keeps a reference to
+ * the source item so the caller can upload it directly.
  */
-export function planBatchUpload(files: readonly PickedFile[]): BatchPlan {
-  const accepted: AcceptedFile[] = [];
+export function planBatchUpload<T extends PickedFile>(
+  files: readonly T[]
+): BatchPlan<T> {
+  const accepted: AcceptedFile<T>[] = [];
   const rejected: RejectedFile[] = [];
 
   for (const file of files) {
@@ -62,6 +70,7 @@ export function planBatchUpload(files: readonly PickedFile[]): BatchPlan {
 
     if (result.ok) {
       accepted.push({
+        file,
         fileName: result.value.fileName,
         mimeType: result.value.mimeType,
         sizeBytes: result.value.sizeBytes,
