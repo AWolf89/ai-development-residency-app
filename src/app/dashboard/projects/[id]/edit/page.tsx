@@ -6,8 +6,10 @@ import Stack from "@mui/material/Stack";
 import { createClient } from "@/lib/supabase/server";
 import { getProject } from "@/lib/projects/queries";
 import { editTitle } from "@/lib/metadata/titles";
+import Divider from "@mui/material/Divider";
 import PageHeading from "@/components/PageHeading";
 import ProjectForm from "../../ProjectForm";
+import DeleteProjectSection from "../DeleteProjectSection";
 
 const PAGE_SX = {
   px: { xs: 2, md: 7 },
@@ -69,6 +71,8 @@ export default async function EditProjectPage({
             endedOn: project.ended_on ?? "",
           }}
         />
+        <Divider />
+        <DeleteProjectSection projectId={project.id} />
       </Stack>
     </Box>
   );
