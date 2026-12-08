@@ -116,14 +116,28 @@ export default function ProjectsList({ cards }: { cards: ProjectCardData[] }) {
 function ProjectCard({ card }: { card: ProjectCardData }) {
   const meta = DISPLAY_STATUS_META[card.status];
   return (
-    <Card variant="outlined" sx={{ height: "100%" }}>
+    <Card variant="outlined" sx={{ height: "100%", minHeight: 232 }}>
       <CardActionArea
         href={`/dashboard/projects/${card.id}`}
         aria-label={`Open project: ${card.name}`}
-        sx={{ height: "100%", alignItems: "stretch" }}
+        sx={{
+          height: "100%",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "stretch",
+        }}
       >
-        <CardContent>
-          <Stack spacing={1.5}>
+        <CardContent
+          sx={{
+            width: "100%",
+            height: "100%",
+            display: "flex",
+            flexDirection: "column",
+          }}
+        >
+          {/* Header block: fixed-height so the health bar starts at the same Y on
+              every card regardless of how long the title/subtitle run. */}
+          <Box sx={{ minHeight: 68 }}>
             <Stack
               direction="row"
               spacing={1}
@@ -132,47 +146,72 @@ function ProjectCard({ card }: { card: ProjectCardData }) {
                 justifyContent: "space-between",
               }}
             >
-              <Typography variant="subtitle1" component="h3">
+              <Typography
+                variant="subtitle1"
+                component="h3"
+                sx={{
+                  display: "-webkit-box",
+                  WebkitLineClamp: 2,
+                  WebkitBoxOrient: "vertical",
+                  overflow: "hidden",
+                }}
+              >
                 {card.name}
               </Typography>
               <StatusChip label={meta.label} tone={meta.tone} />
             </Stack>
 
             {card.subtitle ? (
-              <Typography variant="caption" color="text.secondary">
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                sx={{
+                  display: "-webkit-box",
+                  WebkitLineClamp: 2,
+                  WebkitBoxOrient: "vertical",
+                  overflow: "hidden",
+                }}
+              >
                 {card.subtitle}
               </Typography>
             ) : null}
+          </Box>
 
+          <Stack spacing={1.5} sx={{ mt: 1.5 }}>
             <ProjectHealthBar health={card.health} />
-
             <ProjectHealthLegend health={card.health} />
+          </Stack>
 
-            <Stack
-              direction="row"
-              spacing={1}
-              sx={{ alignItems: "center", justifyContent: "space-between" }}
-            >
-              <Typography variant="caption" color="text.secondary">
-                {card.health.claims} claim
-                {card.health.claims === 1 ? "" : "s"} · {card.sourceCount}{" "}
-                source
-                {card.sourceCount === 1 ? "" : "s"}
+          {/* Footer pinned to the bottom so "claims · sources" and "Open →" sit on
+              the same line across every card (mt: auto pushes it down). */}
+          <Stack
+            direction="row"
+            spacing={1}
+            sx={{
+              mt: "auto",
+              pt: 1.5,
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <Typography variant="caption" color="text.secondary">
+              {card.health.claims} claim
+              {card.health.claims === 1 ? "" : "s"} · {card.sourceCount} source
+              {card.sourceCount === 1 ? "" : "s"}
+            </Typography>
+            <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+              {card.health.toInvestigate > 0 ? (
+                <StatusChip
+                  label={`${card.health.toInvestigate} to investigate`}
+                  tone="orange"
+                />
+              ) : null}
+              <Typography
+                variant="body2"
+                sx={{ color: brand.accentText, fontWeight: 600 }}
+              >
+                Open →
               </Typography>
-              <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-                {card.health.toInvestigate > 0 ? (
-                  <StatusChip
-                    label={`${card.health.toInvestigate} to investigate`}
-                    tone="orange"
-                  />
-                ) : null}
-                <Typography
-                  variant="body2"
-                  sx={{ color: brand.accentText, fontWeight: 600 }}
-                >
-                  Open →
-                </Typography>
-              </Stack>
             </Stack>
           </Stack>
         </CardContent>
