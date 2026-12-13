@@ -30,6 +30,12 @@ type CaptureFormProps = {
   files: FileOption[];
   roles: RoleOption[];
   projects: ProjectOption[];
+  /**
+   * Pre-select a project (card 38 / ADR-0034): when the capture form is opened from a
+   * project's authoring workspace, this project's id is carried as the hidden
+   * `project_id` even if the picker is not shown. Defaults to "" (no project).
+   */
+  initialProjectId?: string;
 };
 
 const KINDS = allKindPresentations();
@@ -38,6 +44,7 @@ export default function CaptureForm({
   files,
   roles,
   projects,
+  initialProjectId = "",
 }: CaptureFormProps) {
   const [kind, setKind] = useState<LearningMomentKind>("speed");
   const [context, setContext] = useState("");
@@ -46,7 +53,7 @@ export default function CaptureForm({
   const [duration, setDuration] = useState("");
   const [fileId, setFileId] = useState("");
   const [roleId, setRoleId] = useState("");
-  const [projectId, setProjectId] = useState("");
+  const [projectId, setProjectId] = useState(initialProjectId);
   const [clientError, setClientError] = useState<string | null>(null);
   // One idempotency id per mount; the form unmounts to a success view on save, so a
   // new capture gets a fresh mount and id (PenTest F-04).

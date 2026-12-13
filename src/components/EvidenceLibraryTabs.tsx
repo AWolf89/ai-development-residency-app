@@ -25,7 +25,13 @@ export default function EvidenceLibraryTabs() {
         display: "flex",
         gap: 3,
         borderBottom: `1px solid ${brand.hairline}`,
+        // Allow the tabs to scroll horizontally on narrow screens, but never show
+        // the scrollbar chrome. `overflowX: auto` alone makes browsers promote the
+        // vertical axis to `auto` too, which surfaced a stray scrollbar on the bar.
         overflowX: "auto",
+        scrollbarWidth: "none", // Firefox
+        msOverflowStyle: "none", // legacy Edge/IE
+        "&::-webkit-scrollbar": { display: "none" }, // Chrome/Safari
       }}
     >
       {LIBRARY_TABS.map((tab) => {
