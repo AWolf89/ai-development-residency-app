@@ -43,6 +43,20 @@ export type StepStatus =
 /** The per-step ledger: every step's current status. */
 export type StepLedger = Record<StepKey, StepStatus>;
 
+/**
+ * The OUTER per-file status for a project run (ADR-0035, card 58 schema). A project run walks several
+ * files; each file is `pending` until its inner per-step flow finishes, then `done` (or `skipped` /
+ * `failed`). This is distinct from `StepStatus` (the INNER per-step ledger, which also has
+ * `awaiting_review`): a file is either outstanding or settled, never "awaiting review" at the outer
+ * level. The pure OUTER cursor that advances this ledger is built in card 59; card 58 only lands the
+ * shape and its persistence (the `coverage` jsonb column).
+ */
+export type CoverageStatus = "pending" | "done" | "skipped" | "failed";
+
+/** The per-file coverage ledger of a project run: `{ [fileId]: CoverageStatus }`. Empty for a
+ * single-file run. Persisted as the `coverage` jsonb column on `orchestration_runs`. */
+export type CoverageLedger = Record<string, CoverageStatus>;
+
 /** The run's overall position. `awaiting_review` and `failed` both wait for the user. */
 export type OrchestrationStatus =
   | "running" // advancing: the cursor step is ready to be proposed
