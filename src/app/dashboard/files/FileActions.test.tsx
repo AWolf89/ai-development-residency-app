@@ -37,7 +37,9 @@ function renderActions(covered = false) {
 describe("FileActions — one primary action, no loose buttons (card 56, AC1)", () => {
   it("shows a primary 'Build evidence' linking to the single-file flow", () => {
     renderActions();
-    const build = screen.getByRole("link", { name: /build evidence for plan\.pdf/i });
+    const build = screen.getByRole("link", {
+      name: /build evidence for plan\.pdf/i,
+    });
     expect(build.getAttribute("href")).toBe("/dashboard/flow?file=file-1");
   });
 

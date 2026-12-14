@@ -104,9 +104,9 @@ export default async function FileDetailPage({
             Build evidence
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            Walk this file through the guided flow — analyze, reconcile, propose,
-            interview, review — approving each step. Use the ⋯ menu to run a
-            single step on its own.
+            Walk this file through the guided flow — analyze, reconcile,
+            propose, interview, review — approving each step. Use the ⋯ menu to
+            run a single step on its own.
           </Typography>
           <FileActions
             fileId={file.id}
