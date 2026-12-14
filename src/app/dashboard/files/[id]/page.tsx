@@ -11,8 +11,10 @@ import { createSupabaseFileRepository } from "@/lib/files/repository";
 import { selectPreviewKind } from "@/lib/files/preview";
 import { getProjects } from "@/lib/projects/queries";
 import { getDecisionRecords } from "@/lib/decision-records/queries";
+import { getCompletedRunFileIds } from "@/lib/flow/queries";
 import PageHeading from "@/components/PageHeading";
 import Typography from "@mui/material/Typography";
+import FileActions from "../FileActions";
 import FileHubPanel from "./FileHubPanel";
 import FileViewer from "./FileViewer";
 
@@ -59,11 +61,13 @@ export default async function FileDetailPage({
     notFound();
   }
 
-  const [projectRows, records] = await Promise.all([
+  const [projectRows, records, coveredIds] = await Promise.all([
     getProjects(supabase, user.id),
     getDecisionRecords(supabase, user.id),
+    getCompletedRunFileIds(supabase),
   ]);
   const projects = projectRows.map((p) => ({ id: p.id, name: p.name }));
+  const covered = coveredIds.has(file.id);
 
   // Mint a short-lived signed URL so the owner can view the stored file inline.
   // Best-effort: a signing failure must not break the rest of the page, so the
@@ -92,6 +96,25 @@ export default async function FileDetailPage({
         <Link href="/dashboard/files" variant="body2">
           ← Back to your files
         </Link>
+
+        <Divider />
+
+        <Stack spacing={1.5}>
+          <Typography variant="h6" component="h2">
+            Build evidence
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            Walk this file through the guided flow — analyze, reconcile,
+            propose, interview, review — approving each step. Use the ⋯ menu to
+            run a single step on its own.
+          </Typography>
+          <FileActions
+            fileId={file.id}
+            fileName={file.fileName}
+            projects={projects}
+            covered={covered}
+          />
+        </Stack>
 
         <Divider />
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, useTransition } from "react";
+import { useId, useState, useTransition, type ReactNode } from "react";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -39,6 +39,12 @@ type Props = {
   initialProposal?: { flags: ReconciliationFlag[]; dropped: number };
   /** Override the trigger button's text (the flow wizard labels it in context). */
   triggerLabel?: string;
+  /**
+   * Render the trigger as something other than the default button — e.g. a `⋯` menu item on a file
+   * (card 56, the single-step override). `activate` opens the dialog and runs the pass, exactly as
+   * the default button does, so the HITL gate is unchanged. Omitted → the default Button renders.
+   */
+  trigger?: (activate: () => void) => ReactNode;
 };
 
 const KIND_LABEL: Record<ReconciliationKind, string> = {
@@ -62,6 +68,7 @@ export default function ReconcileDialog({
   onSaved,
   initialProposal,
   triggerLabel,
+  trigger,
 }: Props) {
   const titleId = useId();
 
@@ -131,14 +138,18 @@ export default function ReconcileDialog({
 
   return (
     <>
-      <Button
-        size="small"
-        onClick={openAndReconcile}
-        disabled={disabled}
-        aria-label={`Check ${fileName} for conflicts with your evidence`}
-      >
-        {triggerLabel ?? "Check for conflicts"}
-      </Button>
+      {trigger ? (
+        trigger(openAndReconcile)
+      ) : (
+        <Button
+          size="small"
+          onClick={openAndReconcile}
+          disabled={disabled}
+          aria-label={`Check ${fileName} for conflicts with your evidence`}
+        >
+          {triggerLabel ?? "Check for conflicts"}
+        </Button>
+      )}
 
       <Dialog
         open={open}

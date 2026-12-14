@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, useTransition } from "react";
+import { useId, useState, useTransition, type ReactNode } from "react";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -34,6 +34,12 @@ type Props = {
   /** Override the trigger button label (e.g. "Review tags" in the guided flow). */
   triggerLabel?: string;
   /**
+   * Render the trigger as something other than the default button — e.g. a `⋯` menu item on a file
+   * (card 56, the single-step override). `activate` runs the pass and opens the dialog, exactly as
+   * the default button does, so the HITL gate is unchanged. Omitted → the default Button renders.
+   */
+  trigger?: (activate: () => void) => ReactNode;
+  /**
    * A pass the caller already ran (the guided-flow analyze step, card 57). When present the dialog
    * opens pre-seeded with it instead of running a fresh pass — so the flow never analyses twice
    * (AC2/AC3). The clarification loop (answer → re-run) still works from there, unchanged.
@@ -58,6 +64,7 @@ export default function FileAnalyzeDialog({
   onSaved,
   triggerLabel,
   initialProposal,
+  trigger,
 }: Props) {
   const titleId = useId();
 
@@ -179,14 +186,18 @@ export default function FileAnalyzeDialog({
 
   return (
     <>
-      <Button
-        size="small"
-        onClick={openAndAnalyze}
-        disabled={disabled}
-        aria-label={`${triggerLabel ?? "Analyze"} ${fileName}`}
-      >
-        {triggerLabel ?? "Analyze"}
-      </Button>
+      {trigger ? (
+        trigger(openAndAnalyze)
+      ) : (
+        <Button
+          size="small"
+          onClick={openAndAnalyze}
+          disabled={disabled}
+          aria-label={`${triggerLabel ?? "Analyze"} ${fileName}`}
+        >
+          {triggerLabel ?? "Analyze"}
+        </Button>
+      )}
 
       <Dialog
         open={open}

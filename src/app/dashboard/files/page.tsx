@@ -12,6 +12,7 @@ import {
   getNeedsReviewFileIds,
 } from "@/lib/file-analysis/queries";
 import { getProjects } from "@/lib/projects/queries";
+import { getCompletedRunFileIds } from "@/lib/flow/queries";
 import PageHeading from "@/components/PageHeading";
 import EvidenceLibraryTabs from "@/components/EvidenceLibraryTabs";
 import FilesManager from "./FilesManager";
@@ -44,6 +45,8 @@ export default async function FilesPage() {
   // duplicate (card 33). Just id + name for the picker.
   const projectRows = await getProjects(supabase, user.id);
   const projects = projectRows.map((p) => ({ id: p.id, name: p.name }));
+  // Which files have finished a guided-flow run, so the row can read "Covered" (card 56, AC4).
+  const coveredIds = await getCompletedRunFileIds(supabase);
 
   return (
     <Box sx={PAGE_SX}>
@@ -64,6 +67,7 @@ export default async function FilesPage() {
           tagsByFile={tagsByFile}
           needsReviewIds={[...needsReviewIds]}
           projects={projects}
+          coveredIds={[...coveredIds]}
         />
       </Stack>
     </Box>
