@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, useTransition } from "react";
+import { useId, useState, useTransition, type ReactNode } from "react";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -72,6 +72,12 @@ type Props = {
   initialProposal?: FileProposal;
   /** Override the trigger button's text (the flow wizard labels it in context). */
   triggerLabel?: string;
+  /**
+   * Render the trigger as something other than the default button — e.g. a `⋯` menu item on a file
+   * (card 56, the single-step override). `activate` opens the dialog and runs the pass, exactly as
+   * the default button does, so the HITL gate is unchanged. Omitted → the default Button renders.
+   */
+  trigger?: (activate: () => void) => ReactNode;
 };
 
 /**
@@ -92,6 +98,7 @@ export default function ProposeRecordsDialog({
   onSaved,
   initialProposal,
   triggerLabel,
+  trigger,
 }: Props) {
   const titleId = useId();
   const projectSelectId = useId();
@@ -345,14 +352,18 @@ export default function ProposeRecordsDialog({
 
   return (
     <>
-      <Button
-        size="small"
-        onClick={openAndPropose}
-        disabled={disabled}
-        aria-label={`Propose records from ${fileName}`}
-      >
-        {triggerLabel ?? "Propose records"}
-      </Button>
+      {trigger ? (
+        trigger(openAndPropose)
+      ) : (
+        <Button
+          size="small"
+          onClick={openAndPropose}
+          disabled={disabled}
+          aria-label={`Propose records from ${fileName}`}
+        >
+          {triggerLabel ?? "Propose records"}
+        </Button>
+      )}
 
       <Dialog
         open={open}

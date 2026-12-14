@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
@@ -20,8 +20,6 @@ import Typography from "@mui/material/Typography";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
 import { createClient } from "@/lib/supabase/client";
 import { recordUploadAction, deleteFileAction } from "@/lib/files/actions";
-import { analyzeAllAction } from "@/lib/file-analysis/actions";
-import { newRequestId } from "@/lib/idempotency/request-id";
 import {
   validateFileUpload,
   buildStoragePath,
@@ -30,9 +28,7 @@ import {
 import type { FileView } from "@/lib/files/mappers";
 import type { FileTagView } from "@/lib/file-analysis/queries";
 import type { ProjectOption } from "@/components/ProjectPicker";
-import FileAnalyzeDialog from "./FileAnalyzeDialog";
-import ProposeRecordsDialog from "./ProposeRecordsDialog";
-import ReconcileDialog from "./ReconcileDialog";
+import FileActions from "./FileActions";
 
 const BUCKET = "user-files";
 
@@ -66,6 +62,8 @@ type FilesManagerProps = {
   needsReviewIds: string[];
   /** The user's existing projects, forwarded to Propose records so it can attach to one (card 33). */
   projects: ProjectOption[];
+  /** Files that have finished a guided-flow run, shown as "Covered" on their row (card 56, AC4). */
+  coveredIds: string[];
 };
 
 export default function FilesManager({
@@ -74,43 +72,19 @@ export default function FilesManager({
   tagsByFile,
   needsReviewIds,
   projects,
+  coveredIds,
 }: FilesManagerProps) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const needsReview = useMemo(() => new Set(needsReviewIds), [needsReviewIds]);
+  const covered = useMemo(() => new Set(coveredIds), [coveredIds]);
 
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [analyzingAll, startAnalyzeAll] = useTransition();
 
   const [deleteTarget, setDeleteTarget] = useState<FileView | null>(null);
   const [deleting, setDeleting] = useState(false);
-
-  function analyzeAll() {
-    setError(null);
-    setNotice(null);
-    startAnalyzeAll(async () => {
-      const result = await analyzeAllAction(newRequestId());
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
-      const { processed, autoTagged, needsReview: nr, failed } = result.summary;
-      if (processed === 0) {
-        setNotice("All files have already been analyzed.");
-      } else {
-        const parts = [
-          `Analyzed ${processed} file${processed === 1 ? "" : "s"}`,
-        ];
-        if (autoTagged > 0) parts.push(`${autoTagged} auto-tagged`);
-        if (nr > 0) parts.push(`${nr} need review`);
-        if (failed > 0) parts.push(`${failed} failed`);
-        setNotice(`${parts.join(" · ")}.`);
-      }
-      router.refresh();
-    });
-  }
 
   function resetInput() {
     if (inputRef.current) {
@@ -228,15 +202,6 @@ export default function FilesManager({
             onChange={handleFileChange}
           />
         </Button>
-        {files.length > 0 ? (
-          <Button
-            variant="outlined"
-            onClick={analyzeAll}
-            disabled={analyzingAll || uploading}
-          >
-            {analyzingAll ? "Analyzing…" : "Analyze all"}
-          </Button>
-        ) : null}
       </Stack>
 
       <Stack spacing={1.5}>
@@ -288,49 +253,15 @@ export default function FilesManager({
                       <Stack
                         direction="row"
                         spacing={1}
-                        sx={{ flexShrink: 0, alignItems: "center" }}
+                        sx={{ flexShrink: 0, alignItems: "flex-start" }}
                       >
-                        <FileAnalyzeDialog
-                          fileId={file.id}
-                          fileName={file.name}
-                          disabled={uploading}
-                          onSaved={(name) => {
-                            setNotice(`Saved tags for “${name}”.`);
-                            router.refresh();
-                          }}
-                        />
-                        <ProposeRecordsDialog
+                        <FileActions
                           fileId={file.id}
                           fileName={file.name}
                           projects={projects}
+                          covered={covered.has(file.id)}
                           disabled={uploading}
-                          onSaved={({ fileName, projectId, records }) => {
-                            const parts: string[] = [];
-                            if (projectId) parts.push("a project");
-                            if (records > 0)
-                              parts.push(
-                                `${records} record${records === 1 ? "" : "s"}`
-                              );
-                            const what =
-                              parts.length > 0
-                                ? parts.join(" and ")
-                                : "nothing";
-                            setNotice(`Saved ${what} from “${fileName}”.`);
-                            router.refresh();
-                          }}
-                        />
-                        <ReconcileDialog
-                          fileId={file.id}
-                          fileName={file.name}
-                          disabled={uploading}
-                          onSaved={({ fileName, saved }) => {
-                            setNotice(
-                              saved > 0
-                                ? `Saved ${saved} reconciliation decision${saved === 1 ? "" : "s"} for “${fileName}”.`
-                                : `No decisions saved for “${fileName}”.`
-                            );
-                            router.refresh();
-                          }}
+                          onNotice={setNotice}
                         />
                         <IconButton
                           aria-label={`Delete ${file.name}`}

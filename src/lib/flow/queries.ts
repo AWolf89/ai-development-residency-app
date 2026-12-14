@@ -74,3 +74,23 @@ export async function getFlowRunMeta(
     reviewRecordId,
   };
 }
+
+/**
+ * The set of file ids that have finished at least one guided-flow run (card 56, AC4). A file is
+ * "covered" once an orchestration run anchored to it reached `complete`, so the Sources list and the
+ * file detail page can mark walked files instead of showing them as endless to-dos. Read-only and
+ * RLS-scoped to the signed-in owner; nothing here reasons or writes (Humble Object).
+ */
+export async function getCompletedRunFileIds(
+  supabase: ServerClient
+): Promise<Set<string>> {
+  const { data } = await supabase
+    .from("orchestration_runs")
+    .select("file_id")
+    .eq("status", "complete");
+  return new Set(
+    (data ?? [])
+      .map((row) => (row as { file_id?: string }).file_id)
+      .filter((id): id is string => typeof id === "string")
+  );
+}
