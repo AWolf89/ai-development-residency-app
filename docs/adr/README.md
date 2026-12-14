@@ -44,3 +44,5 @@ This folder records the important technical decisions for this project: what we 
 | [0032](0032-collapse-the-career-profile-into-a-single-page-dashboard-wit.md) | Collapse the Career Profile into a single-page dashboard with a three-section nav | accepted |
 | [0033](0033-open-a-claim-s-record-on-click-instead-of-an-inline-history-panel.md) | Open a claim's record on click, instead of an inline history side-panel | proposed |
 | [0034](0034-make-the-project-page-an-evidence-authoring-workspace.md) | Make the project page an evidence-authoring workspace | accepted |
+| [0035](0035-make-the-project-the-unit-of-the-guided-flow.md) | Make the project the unit of the guided flow | proposed |
+| [0036](0036-make-evidence-building-an-action-on-a-file-or-project-not-a.md) | Make evidence-building an action on a file or project, not a nav destination | proposed |
