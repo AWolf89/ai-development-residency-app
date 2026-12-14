@@ -349,6 +349,32 @@ export async function skipStep(
   };
 }
 
+/**
+ * Skip the entire focused FILE of a project run (ADR-0035, card 61, AC4): mark it `skipped` in the
+ * coverage ledger and advance the outer cursor to the next file — distinct from `skipStep`, which
+ * only skips one inner step of the current file. This is a position-only transition already defined
+ * by the pure outer cursor (`file_skipped`); it saves nothing. Only valid for a project run, and only
+ * while a file is in focus (a failed file must be resumed first — the pure cursor ignores it when
+ * failed). A single-file run has no file-level skip.
+ */
+export async function skipFile(
+  deps: OrchestrationDeps,
+  params: { runId: string; userId: string }
+): Promise<OrchestrationRunResult> {
+  const row = await loadOwned(deps, params.runId, params.userId);
+  if (!isProjectRun(row)) {
+    throw new OrchestrationError("skipFile is only valid for a project run");
+  }
+  const next = reduceProject(rehydrateProject(row), { type: "file_skipped" });
+  await deps.repo.updateRun(row.id, toProjectPatch(next));
+  return projectResult(
+    row.id,
+    next,
+    null,
+    await queueIfProjectComplete(deps, next)
+  );
+}
+
 /** Resume a failed run: re-open the failed step as pending. The caller then calls `advanceRun`. */
 export async function resumeRun(
   deps: OrchestrationDeps,

@@ -2,11 +2,13 @@
 
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getFlowRunMeta, type FlowRunMeta } from "@/lib/flow/queries";
 import {
   startRun,
   advanceRun,
   completeStep,
   skipStep,
+  skipFile,
   resumeRun,
   getRun,
   defaultDeps,
@@ -38,6 +40,36 @@ export async function startRunAction(params: {
   return startRun(await defaultDeps(userId), { userId, fileId: params.fileId });
 }
 
+/**
+ * Begin a PROJECT-scoped flow (ADR-0035, card 60): anchor to a project and fan out over its files.
+ * The orchestrator enumerates the project's files into the coverage ledger; a project that is not the
+ * user's is refused there. The project page guards the empty-project case (no files) before calling
+ * this, so no empty run is wasted (card 61, AC5).
+ */
+export async function startProjectRunAction(params: {
+  projectId: string;
+}): Promise<OrchestrationRunResult> {
+  const userId = await requireUserId();
+  return startRun(await defaultDeps(userId), {
+    userId,
+    projectId: params.projectId,
+  });
+}
+
+/**
+ * Read the FOCUSED file's display metadata for a run (its name, whether its interview is complete, the
+ * record the review step reviews). The project wizard calls this after a transition changes the file
+ * in focus, so the per-file panels re-label and the review step finds its newly-saved record. It only
+ * READS and RLS-scopes to the owner; null when the run is not the user's. No reasoning, no save (AC1).
+ */
+export async function getRunFocusAction(params: {
+  runId: string;
+}): Promise<FlowRunMeta | null> {
+  await requireUserId();
+  const supabase = await createClient();
+  return getFlowRunMeta(supabase, params.runId);
+}
+
 /** Run the current step's propose entry point and open its review gate. */
 export async function advanceRunAction(params: {
   runId: string;
@@ -63,6 +95,14 @@ export async function skipStepAction(params: {
 }): Promise<OrchestrationRunResult> {
   const userId = await requireUserId();
   return skipStep(await defaultDeps(userId), { runId: params.runId, userId });
+}
+
+/** Skip the whole focused file of a project run and advance to the next file (card 61, AC4). */
+export async function skipFileAction(params: {
+  runId: string;
+}): Promise<OrchestrationRunResult> {
+  const userId = await requireUserId();
+  return skipFile(await defaultDeps(userId), { runId: params.runId, userId });
 }
 
 /** Resume a failed run: re-open the failed step so it can be advanced again. */

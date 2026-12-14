@@ -6,12 +6,17 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { createClient } from "@/lib/supabase/server";
 import { getFiles } from "@/lib/files/queries";
-import { getRunAction, startRunAction } from "@/lib/orchestrator/actions";
-import { getFlowRunMeta } from "@/lib/flow/queries";
+import {
+  getRunAction,
+  startRunAction,
+  startProjectRunAction,
+} from "@/lib/orchestrator/actions";
+import { getFlowRunMeta, getProjectRunMeta } from "@/lib/flow/queries";
 import { getProjects } from "@/lib/projects/queries";
 import { serifStack } from "@/theme-tokens";
 import FlowStart from "./FlowStart";
 import FlowWizard from "./FlowWizard";
+import ProjectFlowWizard from "./ProjectFlowWizard";
 
 const PAGE_SX = {
   px: { xs: 2, md: 7 },
@@ -25,18 +30,20 @@ const PAGE_SX = {
  * drives the orchestrator Server Actions through the client wizard. It adds no reasoning and no new
  * save path — every side effect still goes through each agent's own HITL gate (AC1/AC2).
  *
- *  - `?run=<id>`  → rehydrate that run and resume where the user left off (AC3).
- *  - `?file=<id>` → start a fresh run on that file and redirect to its `?run=<id>`.
- *  - neither      → the start screen: pick an uploaded file to begin.
+ *  - `?run=<id>`     → rehydrate that run and resume where the user left off (AC3). A project run
+ *                      renders the project wizard (per-file progress); a single-file run the file one.
+ *  - `?project=<id>` → start a fresh PROJECT run and redirect to its `?run=<id>` (card 61, ADR-0035).
+ *  - `?file=<id>`    → start a fresh single-file run and redirect to its `?run=<id>`.
+ *  - neither         → the start screen: pick an uploaded file to begin.
  */
 export const metadata: Metadata = { title: STATIC_TITLES.flow };
 
 export default async function FlowPage({
   searchParams,
 }: {
-  searchParams: Promise<{ run?: string; file?: string }>;
+  searchParams: Promise<{ run?: string; file?: string; project?: string }>;
 }) {
-  const { run, file } = await searchParams;
+  const { run, file, project } = await searchParams;
 
   const supabase = await createClient();
   const {
@@ -44,34 +51,73 @@ export default async function FlowPage({
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  // Start from a specific file: begin a run, then hand off to its stable run URL.
+  // Start from a specific project: fan out over its files, then hand off to its stable run URL. The
+  // project page guards the empty-project case before linking here, so a run started here has files.
+  if (!run && project) {
+    const result = await startProjectRunAction({ projectId: project });
+    redirect(`/dashboard/flow?run=${result.runId}`);
+  }
+
+  // Start from a specific file: begin a single-file run, then hand off to its stable run URL.
   if (!run && file) {
     const result = await startRunAction({ fileId: file });
     redirect(`/dashboard/flow?run=${result.runId}`);
   }
 
   if (run) {
-    const [result, meta, projectRows] = await Promise.all([
-      getRunAction({ runId: run }),
-      getFlowRunMeta(supabase, run),
-      getProjects(supabase, user.id),
-    ]);
-    if (meta) {
-      return (
-        <Box sx={PAGE_SX}>
-          <FlowWizard
-            runId={run}
-            fileId={meta.fileId}
-            fileName={meta.fileName}
-            interviewComplete={meta.interviewComplete}
-            reviewRecordId={meta.reviewRecordId}
-            initialState={result.state}
-            initialProposal={result.proposal}
-            initialQueue={result.queue}
-            projects={projectRows.map((p) => ({ id: p.id, name: p.name }))}
-          />
-        </Box>
-      );
+    const result = await getRunAction({ runId: run });
+
+    // A project run drives the project wizard: per-file progress around the focused file's steps.
+    if (result.project) {
+      const [projectMeta, focus, projectRows] = await Promise.all([
+        getProjectRunMeta(supabase, run),
+        getFlowRunMeta(supabase, run),
+        getProjects(supabase, user.id),
+      ]);
+      if (projectMeta) {
+        const fileNames = Object.fromEntries(
+          projectMeta.files.map((f) => [f.id, f.name])
+        );
+        return (
+          <Box sx={PAGE_SX}>
+            <ProjectFlowWizard
+              runId={run}
+              projectId={projectMeta.projectId}
+              projectName={projectMeta.projectName}
+              fileNames={fileNames}
+              initialState={result.state}
+              initialProject={result.project}
+              initialProposal={result.proposal}
+              initialQueue={result.queue}
+              initialFocus={focus}
+              projects={projectRows.map((p) => ({ id: p.id, name: p.name }))}
+            />
+          </Box>
+        );
+      }
+      // Not a resolvable project run (not the user's): fall through to the start screen.
+    } else {
+      const [meta, projectRows] = await Promise.all([
+        getFlowRunMeta(supabase, run),
+        getProjects(supabase, user.id),
+      ]);
+      if (meta) {
+        return (
+          <Box sx={PAGE_SX}>
+            <FlowWizard
+              runId={run}
+              fileId={meta.fileId}
+              fileName={meta.fileName}
+              interviewComplete={meta.interviewComplete}
+              reviewRecordId={meta.reviewRecordId}
+              initialState={result.state}
+              initialProposal={result.proposal}
+              initialQueue={result.queue}
+              projects={projectRows.map((p) => ({ id: p.id, name: p.name }))}
+            />
+          </Box>
+        );
+      }
     }
     // A run id that isn't the user's (or was removed): fall through to the start screen.
   }

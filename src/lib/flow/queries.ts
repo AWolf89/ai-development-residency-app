@@ -6,6 +6,7 @@
  * RLS scopes every table to the signed-in owner.
  */
 import type { createClient } from "@/lib/supabase/server";
+import type { CoverageLedger, CoverageStatus } from "@/lib/orchestrator/types";
 
 type ServerClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -73,6 +74,96 @@ export async function getFlowRunMeta(
     interviewComplete,
     reviewRecordId,
   };
+}
+
+/** One file in a project run's progress list: its id, display name, and outer coverage status. */
+export type ProjectRunFile = {
+  id: string;
+  name: string;
+  status: CoverageStatus;
+};
+
+/** The display metadata for a PROJECT run (ADR-0035, card 61): the project and its per-file progress. */
+export type ProjectRunMeta = {
+  projectId: string;
+  projectName: string;
+  /** The project's files in walk (upload) order, each with its coverage status from the ledger. */
+  files: ProjectRunFile[];
+};
+
+/**
+ * Resolve a project run's display metadata: the anchoring project's name and the per-file progress
+ * list the wizard's rail shows (card 61, AC2). The outer status of each file is read from the run's
+ * durable `coverage` ledger (card 58); the names and walk order come from the files table (upload
+ * order, matching the orchestrator's own enumeration). Returns null when the run is not a project run
+ * (no `project_id`) or not the user's. Read-only and RLS-scoped to the owner; nothing reasons (AC1).
+ */
+export async function getProjectRunMeta(
+  supabase: ServerClient,
+  runId: string
+): Promise<ProjectRunMeta | null> {
+  const { data: run } = await supabase
+    .from("orchestration_runs")
+    .select("project_id, coverage")
+    .eq("id", runId)
+    .maybeSingle();
+  const projectId = (run as { project_id?: string | null } | null)?.project_id;
+  if (!run || !projectId) return null;
+  const coverage = ((run as { coverage?: CoverageLedger }).coverage ??
+    {}) as CoverageLedger;
+
+  const { data: project } = await supabase
+    .from("projects")
+    .select("name")
+    .eq("id", projectId)
+    .maybeSingle();
+
+  const { data: fileRows } = await supabase
+    .from("files")
+    .select("id, file_name")
+    .eq("project_id", projectId)
+    .order("created_at", { ascending: true });
+
+  // The coverage ledger is the source of truth for which files the run walks and each file's status;
+  // the files query supplies names + walk order. A file in the ledger but missing from the table
+  // (deleted after the run began) is dropped — it can no longer be walked.
+  const files: ProjectRunFile[] = (
+    (fileRows ?? []) as {
+      id: string;
+      file_name: string | null;
+    }[]
+  )
+    .filter((f) => f.id in coverage)
+    .map((f) => ({
+      id: f.id,
+      name: f.file_name ?? "Untitled file",
+      status: coverage[f.id],
+    }));
+
+  return {
+    projectId,
+    projectName: (project as { name?: string } | null)?.name ?? "Your project",
+    files,
+  };
+}
+
+/**
+ * The newest still-running project run for a project, so the project page can OPEN it (resume) instead
+ * of starting a duplicate (card 61, AC3). A run is active while it has not reached `complete`. Returns
+ * null when none exists. Read-only and RLS-scoped to the owner.
+ */
+export async function getActiveProjectRunId(
+  supabase: ServerClient,
+  projectId: string
+): Promise<string | null> {
+  const { data } = await supabase
+    .from("orchestration_runs")
+    .select("id")
+    .eq("project_id", projectId)
+    .neq("status", "complete")
+    .order("updated_at", { ascending: false })
+    .limit(1);
+  return ((data ?? [])[0] as { id?: string } | undefined)?.id ?? null;
 }
 
 /**
