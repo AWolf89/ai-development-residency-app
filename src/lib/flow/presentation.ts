@@ -24,7 +24,7 @@ export type RailMarker =
 /** A rail node is one of the four agent steps, or the terminal read-only "map" surface. */
 export type RailNodeKey = StepKey | "map";
 
-/** One node in the 5-node progress rail. */
+/** One node in the 6-node progress rail (5 ordered steps + the terminal Map). */
 export type RailNode = {
   key: RailNodeKey;
   /** 1-based position, used for numbered markers and the ordered-list semantics. */
@@ -46,6 +46,7 @@ export type FlowPanel =
   | "complete"; // every step done/skipped; show the Investigation Queue
 
 export const STEP_LABEL: Record<StepKey, string> = {
+  analyze: "Analyze",
   reconcile: "Reconcile",
   propose: "Propose records",
   interview: "Interview",
@@ -119,9 +120,9 @@ function mapNode(state: OrchestrationState, index: number): RailNode {
 }
 
 /**
- * The full 5-node rail model: the four ordered agent steps plus the terminal Map node. Exactly one
- * node is `active` (the cursor step, a failed step, or Map when complete) so screen readers and
- * `aria-current` have a single focus point (AC5).
+ * The full rail model: every ordered agent step (analyze → reconcile → propose → interview → review)
+ * plus the terminal Map node. Exactly one node is `active` (the cursor step, a failed step, or Map
+ * when complete) so screen readers and `aria-current` have a single focus point (AC5).
  */
 export function railModel(state: OrchestrationState): RailNode[] {
   const steps = STEP_ORDER.map((step, i) => stepNode(state, step, i + 1));

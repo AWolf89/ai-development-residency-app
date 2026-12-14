@@ -18,6 +18,7 @@ import {
   analyzeFileAction,
   saveFileTagsAction,
 } from "@/lib/file-analysis/actions";
+import type { FileAnalysisResult } from "@/lib/file-analysis/orchestrator";
 import type {
   ClarifyingQuestion,
   ProposedTag,
@@ -30,6 +31,14 @@ type Props = {
   fileName: string;
   disabled?: boolean;
   onSaved: (fileName: string) => void;
+  /** Override the trigger button label (e.g. "Review tags" in the guided flow). */
+  triggerLabel?: string;
+  /**
+   * A pass the caller already ran (the guided-flow analyze step, card 57). When present the dialog
+   * opens pre-seeded with it instead of running a fresh pass — so the flow never analyses twice
+   * (AC2/AC3). The clarification loop (answer → re-run) still works from there, unchanged.
+   */
+  initialProposal?: FileAnalysisResult | null;
 };
 
 /**
@@ -47,6 +56,8 @@ export default function FileAnalyzeDialog({
   fileName,
   disabled,
   onSaved,
+  triggerLabel,
+  initialProposal,
 }: Props) {
   const titleId = useId();
 
@@ -88,7 +99,34 @@ export default function FileAnalyzeDialog({
     });
   }
 
+  /** Seed the dialog from a pass the caller already ran, so no fresh model call is made. */
+  function seedFrom(p: FileAnalysisResult) {
+    setError(null);
+    setSummary(p.summary);
+    setAsked([]);
+    if (p.questions.length > 0) {
+      setQuestions(p.questions);
+      setAnswers(p.questions.map(() => ""));
+      setTags([]);
+      setSelected(new Set());
+      setPhase("questions");
+    } else {
+      setQuestions([]);
+      setAnswers([]);
+      setTags(p.tags);
+      setSelected(new Set(p.tags.map((t) => t.referenceItemId)));
+      setPhase("review");
+    }
+  }
+
   function openAndAnalyze() {
+    // card 57: in the guided flow the analyze step already ran; open on that result rather than
+    // re-running the pass (AC2/AC3 — never analyse twice).
+    if (initialProposal) {
+      seedFrom(initialProposal);
+      setOpen(true);
+      return;
+    }
     setError(null);
     setSummary("");
     setTags([]);
@@ -145,9 +183,9 @@ export default function FileAnalyzeDialog({
         size="small"
         onClick={openAndAnalyze}
         disabled={disabled}
-        aria-label={`Analyze ${fileName}`}
+        aria-label={`${triggerLabel ?? "Analyze"} ${fileName}`}
       >
-        Analyze
+        {triggerLabel ?? "Analyze"}
       </Button>
 
       <Dialog

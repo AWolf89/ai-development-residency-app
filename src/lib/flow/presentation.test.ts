@@ -23,29 +23,30 @@ function acceptStep(state: OrchestrationState): OrchestrationState {
 }
 
 describe("railModel", () => {
-  it("has five nodes: the four ordered steps plus the terminal Map", () => {
+  it("has six nodes: the five ordered steps (analyze first) plus the terminal Map", () => {
     const nodes = railModel(createRun());
     expect(nodes.map((n) => n.key)).toEqual([
+      "analyze",
       "reconcile",
       "propose",
       "interview",
       "review",
       "map",
     ]);
-    expect(nodes.map((n) => n.index)).toEqual([1, 2, 3, 4, 5]);
-    expect(nodes[4].label).toBe(MAP_LABEL);
+    expect(nodes.map((n) => n.index)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(nodes[5].label).toBe(MAP_LABEL);
   });
 
   it("marks the running cursor step as the single active 'Up next' node", () => {
     const nodes = railModel(createRun());
     const active = nodes.filter((n) => n.active);
     expect(active).toHaveLength(1);
-    expect(active[0].key).toBe("reconcile");
+    expect(active[0].key).toBe("analyze");
     expect(active[0].caption).toBe("Up next");
     expect(active[0].marker).toBe("current");
     // Later steps are plain pending, Map is a dim signpost.
     expect(nodes[1].caption).toBe("Pending");
-    expect(nodes[4].caption).toBe("Investigation queue");
+    expect(nodes[5].caption).toBe("Investigation queue");
   });
 
   it("shows a proposed step as the active 'In review' node", () => {
@@ -56,22 +57,23 @@ describe("railModel", () => {
   });
 
   it("captions done steps 'Saved' (and the review step 'Done')", () => {
-    // Accept reconcile, propose, interview; then propose+accept review.
+    // Accept analyze, reconcile, propose, interview; then propose+accept review.
     let s = createRun();
+    s = acceptStep(s); // analyze → done, cursor reconcile
     s = acceptStep(s); // reconcile → done, cursor propose
     s = acceptStep(s); // propose → done, cursor interview
     s = acceptStep(s); // interview → done, cursor review
     s = acceptStep(s); // review → done, run complete
     const nodes = railModel(s);
-    expect(nodes[0].caption).toBe("Saved");
+    expect(nodes[0].caption).toBe("Saved"); // analyze
     expect(nodes[0].marker).toBe("done");
-    expect(nodes[3].caption).toBe("Done"); // review
-    expect(nodes[3].marker).toBe("done");
+    expect(nodes[4].caption).toBe("Done"); // review
+    expect(nodes[4].marker).toBe("done");
   });
 
   it("lights the Map node once the run is complete (the only active node)", () => {
     let s = createRun();
-    s = acceptStep(acceptStep(acceptStep(acceptStep(s))));
+    s = acceptStep(acceptStep(acceptStep(acceptStep(acceptStep(s)))));
     expect(s.status).toBe("complete");
     const nodes = railModel(s);
     const active = nodes.filter((n) => n.active);
@@ -117,7 +119,8 @@ describe("activePanel", () => {
   });
 
   it("hands off to the interview panel when the interview step is proposed", () => {
-    let s = acceptStep(acceptStep(createRun())); // reconcile, propose done → cursor interview
+    // analyze, reconcile, propose done → cursor interview
+    let s = acceptStep(acceptStep(acceptStep(createRun())));
     s = reduce(s, { type: "step_proposed" }); // interview awaiting_review
     expect(s.cursor).toBe("interview");
     expect(activePanel(s)).toBe("interview");
@@ -131,7 +134,7 @@ describe("activePanel", () => {
 
   it("shows the complete panel once every step is done", () => {
     let s = createRun();
-    s = acceptStep(acceptStep(acceptStep(acceptStep(s))));
+    s = acceptStep(acceptStep(acceptStep(acceptStep(acceptStep(s)))));
     expect(activePanel(s)).toBe("complete");
   });
 });
