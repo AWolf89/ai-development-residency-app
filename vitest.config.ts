@@ -113,6 +113,8 @@ export default defineConfig({
         // queries.ts/actions.ts are logic-free Humble Objects — ADR-0026).
         "src/lib/orchestrator/types.ts",
         "src/lib/orchestrator/machine.ts",
+        // Project-scoped flow — pure OUTER per-file cursor over the inner FSM (card 59, ADR-0035).
+        "src/lib/orchestrator/cursor.ts",
         // Career Summary — pure core + prompt only (the server-only generate.ts/actions.ts and
         // the RLS-scoped read in queries.ts are logic-free Humble Objects, like the others).
         "src/lib/career-summary/types.ts",
