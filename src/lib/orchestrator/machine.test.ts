@@ -27,13 +27,18 @@ describe("createRun", () => {
     expect(s.failureStep).toBeNull();
     for (const k of STEP_ORDER) expect(s.steps[k]).toBe("pending");
   });
+
+  it("begins the flow with analyze as step 0 (AC1, card 57)", () => {
+    expect(STEP_ORDER[0]).toBe("analyze");
+    expect(createRun().cursor).toBe("analyze");
+  });
 });
 
 describe("the review gate at every step", () => {
   it("proposing a step moves it to awaiting_review (never straight to done)", () => {
     const s = reduce(createRun(), { type: "step_proposed" });
     expect(s.status).toBe("awaiting_review");
-    expect(s.steps.reconcile).toBe("awaiting_review");
+    expect(s.steps.analyze).toBe("awaiting_review");
   });
 
   it("a step only becomes done via accept from awaiting_review", () => {
@@ -42,14 +47,14 @@ describe("the review gate at every step", () => {
     expect(stillRunning).toEqual(createRun());
 
     const done = acceptStep(createRun());
-    expect(done.steps.reconcile).toBe("done");
-    expect(done.cursor).toBe("propose");
+    expect(done.steps.analyze).toBe("done");
+    expect(done.cursor).toBe("reconcile");
     expect(done.status).toBe("running");
   });
 });
 
 describe("sequencing through the whole flow", () => {
-  it("runs reconcile → propose → interview → review, then completes", () => {
+  it("runs analyze → reconcile → propose → interview → review, then completes", () => {
     let s = createRun();
     const seen: StepKey[] = [];
     for (let i = 0; i < STEP_ORDER.length; i++) {
@@ -66,8 +71,8 @@ describe("sequencing through the whole flow", () => {
 
   it("skips a step and moves on without saving it", () => {
     const skipped = reduce(createRun(), { type: "step_skipped" });
-    expect(skipped.steps.reconcile).toBe("skipped");
-    expect(skipped.cursor).toBe("propose");
+    expect(skipped.steps.analyze).toBe("skipped");
+    expect(skipped.cursor).toBe("reconcile");
     expect(skipped.status).toBe("running");
   });
 
@@ -80,47 +85,50 @@ describe("sequencing through the whole flow", () => {
 
 describe("failure and resume (AC4)", () => {
   it("fails the cursor step and leaves prior done steps intact", () => {
-    // Accept reconcile, then fail during propose.
-    const afterReconcile = acceptStep(createRun());
-    const proposed = reduce(afterReconcile, { type: "step_proposed" });
+    // Accept analyze, then fail during reconcile.
+    const afterAnalyze = acceptStep(createRun());
+    const proposed = reduce(afterAnalyze, { type: "step_proposed" });
     const failed = reduce(proposed, { type: "step_failed" });
 
     expect(failed.status).toBe("failed");
-    expect(failed.failureStep).toBe("propose");
-    expect(failed.steps.reconcile).toBe("done"); // prior save untouched
-    expect(failed.steps.propose).toBe("failed");
-    expect(failed.steps.interview).toBe("pending");
+    expect(failed.failureStep).toBe("reconcile");
+    expect(failed.steps.analyze).toBe("done"); // prior save untouched
+    expect(failed.steps.reconcile).toBe("failed");
+    expect(failed.steps.propose).toBe("pending");
   });
 
-  it("can fail directly from running (before the review gate)", () => {
+  it("can fail the analyze step directly from running (no later step runs)", () => {
     const failed = reduce(createRun(), { type: "step_failed" });
     expect(failed.status).toBe("failed");
-    expect(failed.failureStep).toBe("reconcile");
-    expect(failed.steps.reconcile).toBe("failed");
+    expect(failed.failureStep).toBe("analyze");
+    expect(failed.steps.analyze).toBe("failed");
+    // Every later step is still pending — the run stops at the failed step (card 57 BDD).
+    expect(failed.steps.reconcile).toBe("pending");
+    expect(failed.steps.review).toBe("pending");
   });
 
   it("resumes at the failed step, re-opening it as pending to retry", () => {
-    const afterReconcile = acceptStep(createRun());
-    const failed = reduce(reduce(afterReconcile, { type: "step_proposed" }), {
+    const afterAnalyze = acceptStep(createRun());
+    const failed = reduce(reduce(afterAnalyze, { type: "step_proposed" }), {
       type: "step_failed",
     });
     const resumed = reduce(failed, { type: "resume" });
 
     expect(resumed.status).toBe("running");
-    expect(resumed.cursor).toBe("propose");
+    expect(resumed.cursor).toBe("reconcile");
     expect(resumed.failureStep).toBeNull();
-    expect(resumed.steps.propose).toBe("pending"); // ready to be proposed again
-    expect(resumed.steps.reconcile).toBe("done"); // the prior step stays saved
+    expect(resumed.steps.reconcile).toBe("pending"); // ready to be proposed again
+    expect(resumed.steps.analyze).toBe("done"); // the prior step stays saved
   });
 
   it("completing the retried step continues the flow normally", () => {
-    const afterReconcile = acceptStep(createRun());
-    const failed = reduce(reduce(afterReconcile, { type: "step_proposed" }), {
+    const afterAnalyze = acceptStep(createRun());
+    const failed = reduce(reduce(afterAnalyze, { type: "step_proposed" }), {
       type: "step_failed",
     });
     const retried = acceptStep(reduce(failed, { type: "resume" }));
-    expect(retried.cursor).toBe("interview");
-    expect(retried.steps.propose).toBe("done");
+    expect(retried.cursor).toBe("propose");
+    expect(retried.steps.reconcile).toBe("done");
   });
 });
 

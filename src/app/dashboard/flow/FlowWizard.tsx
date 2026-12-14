@@ -22,6 +22,7 @@ import type {
 import type { OrchestrationState, StepKey } from "@/lib/orchestrator/types";
 import type { InvestigationItem } from "@/lib/investigations/types";
 import type { FileReconciliation } from "@/lib/file-analysis/reconciliation/orchestrator";
+import type { FileAnalysisResult } from "@/lib/file-analysis/orchestrator";
 import type { FileProposal } from "@/lib/file-analysis/proposal/types";
 import type { ReviewFlag } from "@/lib/reviewer/types";
 import type { ProjectOption } from "@/components/ProjectPicker";
@@ -29,6 +30,7 @@ import { activePanel, stepLabel, STEP_LABEL } from "@/lib/flow/presentation";
 import { brand, serifStack } from "@/theme-tokens";
 import StatusChip from "@/components/StatusChip";
 import InvestigationsView from "@/app/dashboard/investigations/InvestigationsView";
+import FileAnalyzeDialog from "@/app/dashboard/files/FileAnalyzeDialog";
 import ReconcileDialog from "@/app/dashboard/files/ReconcileDialog";
 import ProposeRecordsDialog from "@/app/dashboard/files/ProposeRecordsDialog";
 import ReviewPanel from "@/app/dashboard/decision-records/[id]/review/ReviewPanel";
@@ -54,6 +56,8 @@ const PANEL_CARD_SX = {
 
 /** Short, honest copy for each step's "run" card — what the step does, no promises about results. */
 const RUN_COPY: Record<StepKey, string> = {
+  analyze:
+    "Read this file and suggest tags for the skills, roles, and deliverables it shows. Tags drive the gap map at the end. Nothing is saved until you approve.",
   reconcile:
     "Compare this file against your existing evidence and surface any conflicts or overlaps. Nothing is changed in your records.",
   propose:
@@ -65,6 +69,7 @@ const RUN_COPY: Record<StepKey, string> = {
 };
 
 const RUN_BUTTON: Record<StepKey, string> = {
+  analyze: "Analyze this file",
   reconcile: "Check for conflicts",
   propose: "Propose records",
   interview: "Start the interview",
@@ -340,6 +345,18 @@ function ReviewStepPanel({
             </Typography>
             <StatusChip label="Needs your review" tone="blue" />
           </Stack>
+
+          {step === "analyze" ? (
+            <FileAnalyzeDialog
+              fileId={fileId}
+              fileName={fileName}
+              onSaved={() => onSaved()}
+              triggerLabel="Review tags"
+              initialProposal={
+                payload ? (payload as FileAnalysisResult) : undefined
+              }
+            />
+          ) : null}
 
           {step === "reconcile" ? (
             <ReconcileDialog

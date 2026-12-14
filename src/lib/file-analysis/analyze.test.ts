@@ -8,6 +8,7 @@ import {
   buildEnrichmentText,
   buildIndexedText,
   toTagRow,
+  isAnalyzed,
 } from "./analyze";
 
 const SKILL: Candidate = {
@@ -233,5 +234,19 @@ describe("toTagRow", () => {
       confidence: "high",
       rationale: "a journey map",
     });
+  });
+});
+
+describe("isAnalyzed (card 57 — the flow's analyze step auto-skip)", () => {
+  it("treats a null/undefined status as not yet analysed", () => {
+    expect(isAnalyzed(null)).toBe(false);
+    expect(isAnalyzed(undefined)).toBe(false);
+  });
+
+  it("treats any non-null status as already analysed", () => {
+    expect(isAnalyzed("reviewed")).toBe(true);
+    expect(isAnalyzed("needs_review")).toBe(true);
+    // An empty string is still a set status — the file has been through analysis.
+    expect(isAnalyzed("")).toBe(true);
   });
 });

@@ -56,7 +56,10 @@ function fakeRepo() {
 /** Build deps whose runners are pure propose stubs. None can save — there is no save in the deps. */
 function fakeDeps(
   overrides?: Partial<Record<StepKey, StepRunner>>,
-  opts?: { resolveProjectId?: (fileId: string) => Promise<string | null> }
+  opts?: {
+    resolveProjectId?: (fileId: string) => Promise<string | null>;
+    isFileAnalyzed?: (fileId: string) => Promise<boolean>;
+  }
 ) {
   const { repo, rows } = fakeRepo();
   const calls: StepKey[] = [];
@@ -88,6 +91,8 @@ function fakeDeps(
     },
     // By default the propose step created no project, so the interview stays the plain loop.
     resolveProjectId: opts?.resolveProjectId ?? (async () => null),
+    // By default the anchored file is not yet analysed, so the analyze step runs normally.
+    isFileAnalyzed: opts?.isFileAnalyzed ?? (async () => false),
     repo,
   };
   return { deps, rows, calls, queueLoads: () => queueLoads };
@@ -104,7 +109,8 @@ async function stepThrough(deps: OrchestrationDeps, runId: string) {
   const { deps, rows, calls } = fakeDeps();
   const { runId, state } = await startRun(deps, { userId: USER, fileId: "f1" });
   ok(state.status === "running", "start → running");
-  ok(state.cursor === STEP_ORDER[0], "cursor at the first step (reconcile)");
+  ok(state.cursor === STEP_ORDER[0], "cursor at the first step (analyze)");
+  ok(state.cursor === "analyze", "the first step is analyze (AC1, card 57)");
   ok(calls.length === 0, "no agent is called on start");
   ok(rows.get(runId)?.file_id === "f1", "the run is anchored to the file");
 }
@@ -115,19 +121,19 @@ async function stepThrough(deps: OrchestrationDeps, runId: string) {
   const { runId } = await startRun(deps, { userId: USER, fileId: "f1" });
   const { state, proposal } = await advanceRun(deps, { runId, userId: USER });
   ok(
-    calls.length === 1 && calls[0] === "reconcile",
-    "only the reconcile runner ran"
+    calls.length === 1 && calls[0] === "analyze",
+    "only the analyze runner ran (the first step)"
   );
   ok(
     state.status === "awaiting_review",
     "advance → awaiting_review (the review gate)"
   );
   ok(
-    state.steps.reconcile === "awaiting_review",
+    state.steps.analyze === "awaiting_review",
     "the step is marked awaiting_review"
   );
   ok(
-    proposal?.step === "reconcile",
+    proposal?.step === "analyze",
     "the agent's proposal is handed back for the user to review"
   );
 }
@@ -176,6 +182,7 @@ async function stepThrough(deps: OrchestrationDeps, runId: string) {
     },
   });
   const { runId } = await startRun(deps, { userId: USER, fileId: "f1" });
+  await stepThrough(deps, runId); // analyze → done
   await stepThrough(deps, runId); // reconcile → done
   const failed = await advanceRun(deps, { runId, userId: USER }); // propose throws
   ok(failed.state.status === "failed", "a throwing step → failed");
@@ -204,6 +211,7 @@ async function stepThrough(deps: OrchestrationDeps, runId: string) {
     },
   });
   const { runId } = await startRun(deps, { userId: USER, fileId: "f1" });
+  await stepThrough(deps, runId); // analyze done
   await stepThrough(deps, runId); // reconcile done
   await advanceRun(deps, { runId, userId: USER }); // propose fails
   const resumed = await resumeRun(deps, { runId, userId: USER });
@@ -219,25 +227,35 @@ async function stepThrough(deps: OrchestrationDeps, runId: string) {
   ok(attempts === 2, "the step was retried exactly once");
 }
 
-// 7. skip advances without saving the step.
+// 7. explicitly skipping analyze records it skipped and continues to reconcile (AC5, card 57 BDD).
 {
-  const { deps } = fakeDeps();
+  const { deps, calls } = fakeDeps();
   const { runId } = await startRun(deps, { userId: USER, fileId: "f1" });
   const skipped = await skipStep(deps, { runId, userId: USER });
-  ok(skipped.state.steps.reconcile === "skipped", "the step is marked skipped");
-  ok(skipped.state.cursor === "propose", "the flow advances past a skip");
+  ok(
+    skipped.state.steps.analyze === "skipped",
+    "the analyze step is recorded as skipped"
+  );
+  ok(
+    skipped.state.cursor === "reconcile",
+    "the flow continues to reconcile after an explicit skip"
+  );
+  ok(
+    !calls.includes("analyze"),
+    "the analyze runner never ran on an explicit skip"
+  );
 }
 
 // 8. state rehydrates exactly from the persisted row (durable position).
 {
   const { deps, rows } = fakeDeps();
   const { runId } = await startRun(deps, { userId: USER, fileId: "f1" });
-  await stepThrough(deps, runId); // reconcile done, cursor at propose
+  await stepThrough(deps, runId); // analyze done, cursor at reconcile
   const state = rehydrate(rows.get(runId)!);
   ok(
-    state.cursor === "propose" &&
-      state.steps.reconcile === "done" &&
-      state.steps.propose === "pending",
+    state.cursor === "reconcile" &&
+      state.steps.analyze === "done" &&
+      state.steps.reconcile === "pending",
     "rehydrate rebuilds the exact position from the row"
   );
   const read = await getRun(deps, { runId, userId: USER });
@@ -277,6 +295,7 @@ async function stepThrough(deps: OrchestrationDeps, runId: string) {
     { resolveProjectId: async () => "proj-9" }
   );
   const { runId } = await startRun(deps, { userId: USER, fileId: "f1" });
+  await stepThrough(deps, runId); // analyze → done
   await stepThrough(deps, runId); // reconcile → done
   ok(
     rows.get(runId)?.project_id === null,
@@ -307,6 +326,7 @@ async function stepThrough(deps: OrchestrationDeps, runId: string) {
     { resolveProjectId: async () => null }
   );
   const { runId } = await startRun(deps, { userId: USER, fileId: "f1" });
+  await stepThrough(deps, runId); // analyze → done
   await stepThrough(deps, runId); // reconcile → done
   await stepThrough(deps, runId); // propose accepted, but no project was created
   ok(
@@ -317,6 +337,60 @@ async function stepThrough(deps: OrchestrationDeps, runId: string) {
   ok(
     seenProjectIds[0] === null,
     "the interview step stays the plain loop with no project"
+  );
+}
+
+// 12. an already-analysed file auto-skips the analyze step — never analysed twice (AC3, card 57).
+{
+  const { deps, calls, rows } = fakeDeps(undefined, {
+    isFileAnalyzed: async () => true,
+  });
+  const { runId } = await startRun(deps, { userId: USER, fileId: "f1" });
+  const res = await advanceRun(deps, { runId, userId: USER });
+  ok(
+    res.state.steps.analyze === "skipped",
+    "an already-analysed file marks analyze skipped (not re-run)"
+  );
+  ok(
+    res.state.cursor === "reconcile" && res.state.status === "running",
+    "the flow advances straight to reconcile"
+  );
+  ok(
+    !calls.includes("analyze"),
+    "the analyze runner never ran (no double-analysis)"
+  );
+  ok(
+    rows.get(runId)?.steps.analyze === "skipped",
+    "the auto-skip is persisted (survives a reload)"
+  );
+}
+
+// 13. an analyze failure marks the step failed, is resumable, and no later step runs (card 57 BDD).
+{
+  const { deps, rows, calls } = fakeDeps({
+    analyze: async () => {
+      throw new Error("vision pass timed out");
+    },
+  });
+  const { runId } = await startRun(deps, { userId: USER, fileId: "f1" });
+  const failed = await advanceRun(deps, { runId, userId: USER }); // analyze throws
+  ok(failed.state.status === "failed", "a throwing analyze step → failed");
+  ok(
+    failed.state.failureStep === "analyze",
+    "the failed step is recorded as analyze for resume"
+  );
+  ok(
+    failed.state.steps.reconcile === "pending" &&
+      failed.state.steps.review === "pending",
+    "no later step runs — the run stops at the failed analyze step"
+  );
+  ok(
+    calls.length === 0,
+    "no runner succeeded (reconcile and the rest never ran)"
+  );
+  ok(
+    rows.get(runId)?.status === "failed",
+    "the failure is persisted so the run resumes from analyze"
   );
 }
 

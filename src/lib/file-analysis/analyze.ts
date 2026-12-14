@@ -122,6 +122,17 @@ export function buildIndexedText(
   return [fileText.trim(), enrichment].filter(Boolean).join("\n\n");
 }
 
+/**
+ * Whether a file has already been through File Analysis (card 57, ADR-0020). A file's
+ * `analysis_status` is null until it is analysed and becomes a non-null marker afterwards
+ * (`"reviewed"` on an accepted save, `"needs_review"` on an ambiguous batch pass), so a non-null
+ * status means "already analysed". The guided-flow orchestrator uses this to auto-skip its analyze
+ * step and never analyse a file twice (AC3). Pure so it is unit-tested with canned inputs.
+ */
+export function isAnalyzed(analysisStatus: string | null | undefined): boolean {
+  return analysisStatus != null;
+}
+
 /** Map a validated proposed tag + context to a `file_reference_tags` row (own-rows RLS). */
 export function toTagRow(
   tag: ProposedTag,

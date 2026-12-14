@@ -1,6 +1,6 @@
 /**
  * Types for the thin orchestration layer (MVP 2 Phase 4, ADR-0026). The orchestrator SEQUENCES the
- * existing per-agent entry points — reconcile → propose → interview → review — with a review gate at
+ * existing per-agent entry points — analyze → reconcile → propose → interview → review — with a review gate at
  * each step, and surfaces the Investigation Queue when the flow completes. It re-implements NO agent
  * reasoning; it only tracks workflow position. These are pure data shapes, free of Supabase, so the
  * router (machine.ts) is unit-tested with canned inputs (Humble Object / Dependency Inversion,
@@ -13,8 +13,15 @@
  * exists); the terminal "map" surface (Gap Check + Investigation Queue) is read-only and is NOT a
  * step here. Each step maps to one existing agent's PROPOSE entry point; the agent's own
  * accept-only SAVE action stays the HITL gate (AC2), untouched by the orchestrator.
+ *
+ * `analyze` is step 0 (card 57, ADR-0020): the File Analysis / tagging pass runs FIRST so the tags
+ * that feed the terminal map (Gap Check + Investigation Queue) exist — a flow that never analysed
+ * could otherwise end on an empty map. It reuses the existing File Analysis pipeline (its own
+ * clarification/HITL FSM); the orchestrator adds no new reasoning, and auto-skips an already-analysed
+ * file so it is never analysed twice.
  */
 export const STEP_ORDER = [
+  "analyze", // file-analysis/orchestrator.ts: analyzeFile → saveFileAnalysis (own clarification/HITL FSM)
   "reconcile", // reconciliation/orchestrator.ts: reconcileFile → saveReconciliationDecisions
   "propose", // proposal/orchestrator.ts: proposeFromFile → approveProposal
   "interview", // interview/orchestrator.ts: startTimelineInterview → acceptDraft (sub-FSM)

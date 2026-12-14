@@ -1,5 +1,7 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
+import { analyzeFile } from "@/lib/file-analysis/orchestrator";
+import { isAnalyzed } from "@/lib/file-analysis/analyze";
 import { reconcileFile } from "@/lib/file-analysis/reconciliation/orchestrator";
 import { proposeFromFile } from "@/lib/file-analysis/proposal/orchestrator";
 import {
@@ -20,8 +22,8 @@ import type { OrchestrationState, StepKey, StepLedger } from "./types";
 
 /**
  * The thin orchestration boundary (ADR-0026) — the `server-only` Humble Object that drives the pure
- * router (machine.ts). It SEQUENCES the existing per-agent entry points (reconcile → propose →
- * interview → review) and tracks workflow position in one durable row; it re-implements NO agent
+ * router (machine.ts). It SEQUENCES the existing per-agent entry points (analyze → reconcile →
+ * propose → interview → review) and tracks workflow position in one durable row; it re-implements NO agent
  * reasoning (AC1). Every evidence side effect still passes its own agent's accept-only HITL gate
  * (AC2) — the orchestrator only ever calls the agents' NON-side-effecting PROPOSE entry points
  * (injected as `runners`), then records that the user's own save happened via `completeStep`. All
@@ -90,6 +92,13 @@ export type OrchestrationDeps = {
    * it learns the created project id by this read — never by a new reasoning or persistence path.
    */
   resolveProjectId: (fileId: string) => Promise<string | null>;
+  /**
+   * Whether the anchored file has already been through File Analysis (card 57, AC3). The analyze
+   * step reuses the existing tagging pipeline; a file tagged earlier must never be analysed twice,
+   * so `advanceRun` consults this and auto-skips analyze instead of re-running it. Injected so the
+   * boundary test drives both branches without a DB.
+   */
+  isFileAnalyzed: (fileId: string) => Promise<boolean>;
   repo: OrchestrationRepository;
 };
 
@@ -187,6 +196,19 @@ export async function advanceRun(
     };
   }
   const step = state.cursor;
+  // AC3: never analyse a file twice. When the flow reaches the analyze step on a file that was
+  // already analysed, record analyze as skipped (like any skip) and advance to reconcile — the
+  // tagging pass is not re-run. All other steps always run their propose entry point.
+  if (step === "analyze" && (await deps.isFileAnalyzed(row.file_id))) {
+    const next = reduce(state, { type: "step_skipped" });
+    await deps.repo.updateRun(params.runId, toPatch(next));
+    return {
+      runId: params.runId,
+      state: next,
+      proposal: null,
+      queue: await queueIfComplete(deps, next),
+    };
+  }
   try {
     const { payload, patch } = await deps.runners[step](row);
     const next = reduce(state, { type: "step_proposed" });
@@ -371,7 +393,25 @@ export async function defaultDeps(userId: string): Promise<OrchestrationDeps> {
     ).toString();
   }
 
+  /** True once this file has an analysis status — used to auto-skip the analyze step (AC3). */
+  async function fileAlreadyAnalyzed(fileId: string): Promise<boolean> {
+    const { data } = await supabase
+      .from("files")
+      .select("analysis_status")
+      .eq("id", fileId)
+      .maybeSingle();
+    return isAnalyzed(
+      (data as { analysis_status: string | null } | null)?.analysis_status
+    );
+  }
+
   const runners: Record<StepKey, StepRunner> = {
+    // Tag the file against the grounded reference set (ADR-0020). Reuses the existing File Analysis
+    // pass — no new reasoning (AC2); its own clarification/HITL gate (saveFileAnalysis) is the save.
+    // Running analyze first means the tags that feed the terminal map exist (AC4). An already-tagged
+    // file never reaches this runner — advanceRun auto-skips it (AC3).
+    analyze: async (run) => ({ payload: await analyzeFile(run.file_id) }),
+
     // Compare the new file against existing evidence (no write — flags saved only on the user's
     // explicit reconciliation decision).
     reconcile: async (run) => ({ payload: await reconcileFile(run.file_id) }),
@@ -420,6 +460,7 @@ export async function defaultDeps(userId: string): Promise<OrchestrationDeps> {
     runners,
     loadQueue: async () => buildQueue(await collectSignals(supabase, userId)),
     resolveProjectId: projectForFile,
+    isFileAnalyzed: fileAlreadyAnalyzed,
     repo,
   };
 }

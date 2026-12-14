@@ -88,8 +88,8 @@ export default async function FlowPage({
             Guided flow
           </Typography>
           <Typography color="text.secondary">
-            Walk one document through reconcile → propose → interview → review,
-            approving each step as you go.
+            Walk one document through analyze → reconcile → propose → interview
+            → review, approving each step as you go.
           </Typography>
         </Stack>
         <FlowStart
