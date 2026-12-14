@@ -93,6 +93,8 @@ function fakeDeps(
     resolveProjectId: opts?.resolveProjectId ?? (async () => null),
     // By default the anchored file is not yet analysed, so the analyze step runs normally.
     isFileAnalyzed: opts?.isFileAnalyzed ?? (async () => false),
+    // Single-file runs never enumerate a project; a stub keeps the dep shape complete.
+    listProjectFiles: async () => null,
     repo,
   };
   return { deps, rows, calls, queueLoads: () => queueLoads };
