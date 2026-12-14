@@ -18,7 +18,12 @@ import { buildQueue } from "@/lib/investigations/build";
 import type { InvestigationItem } from "@/lib/investigations/types";
 import { createRun, reduce } from "./machine";
 import type { OrchestrationRunRow } from "./queries";
-import type { OrchestrationState, StepKey, StepLedger } from "./types";
+import type {
+  CoverageLedger,
+  OrchestrationState,
+  StepKey,
+  StepLedger,
+} from "./types";
 
 /**
  * The thin orchestration boundary (ADR-0026) — the `server-only` Humble Object that drives the pure
@@ -43,11 +48,14 @@ export class OrchestrationError extends Error {
 
 export type NewRunRow = {
   user_id: string;
-  file_id: string;
+  /** Set for a single-file run; null for a project run, which anchors on project_id (ADR-0035). */
+  file_id: string | null;
   project_id: string | null;
   interview_session_id: string | null;
   status: OrchestrationState["status"];
   steps: StepLedger;
+  /** The outer per-file coverage ledger; empty ('{}') for a single-file run (card 58). */
+  coverage: CoverageLedger;
   cursor: StepKey | null;
   failure_step: StepKey | null;
 };
@@ -56,6 +64,7 @@ export type RunPatch = Partial<
     OrchestrationRunRow,
     | "status"
     | "steps"
+    | "coverage"
     | "cursor"
     | "failure_step"
     | "project_id"
@@ -134,6 +143,19 @@ function toPatch(state: OrchestrationState): RunPatch {
   };
 }
 
+/**
+ * The file a single-file step operates on. A run reached by the current flow always has a file_id;
+ * project runs (which leave it null and drive files through the outer coverage cursor) arrive in
+ * cards 59–60. This guard keeps the single-file steps type-safe against the now-nullable column and
+ * fails closed if a step is ever asked to run on a fileless run.
+ */
+function requireFileId(run: OrchestrationRunRow): string {
+  if (run.file_id === null) {
+    throw new OrchestrationError("orchestration run has no anchored file");
+  }
+  return run.file_id;
+}
+
 /** Load a run and defensively confirm ownership (RLS is the real guard; this fails closed). */
 async function loadOwned(
   deps: OrchestrationDeps,
@@ -170,6 +192,8 @@ export async function startRun(
     interview_session_id: null,
     status: fresh.status,
     steps: fresh.steps,
+    // A single-file run carries no per-file coverage; the ledger stays empty (AC2).
+    coverage: {},
     cursor: fresh.cursor,
     failure_step: fresh.failureStep,
   });
@@ -199,7 +223,7 @@ export async function advanceRun(
   // AC3: never analyse a file twice. When the flow reaches the analyze step on a file that was
   // already analysed, record analyze as skipped (like any skip) and advance to reconcile — the
   // tagging pass is not re-run. All other steps always run their propose entry point.
-  if (step === "analyze" && (await deps.isFileAnalyzed(row.file_id))) {
+  if (step === "analyze" && (await deps.isFileAnalyzed(requireFileId(row)))) {
     const next = reduce(state, { type: "step_skipped" });
     await deps.repo.updateRun(params.runId, toPatch(next));
     return {
@@ -241,7 +265,7 @@ async function projectLinkOnAccept(
   const acceptingPropose =
     state.status === "awaiting_review" && state.cursor === "propose";
   if (!acceptingPropose || row.project_id !== null) return {};
-  const projectId = await deps.resolveProjectId(row.file_id);
+  const projectId = await deps.resolveProjectId(requireFileId(row));
   return projectId ? { project_id: projectId } : {};
 }
 
@@ -333,7 +357,7 @@ export async function defaultDeps(userId: string): Promise<OrchestrationDeps> {
       const { data } = await supabase
         .from("orchestration_runs")
         .select(
-          "id, user_id, file_id, project_id, interview_session_id, status, steps, cursor, failure_step, created_at, updated_at"
+          "id, user_id, file_id, project_id, interview_session_id, status, steps, coverage, cursor, failure_step, created_at, updated_at"
         )
         .eq("id", id)
         .maybeSingle();
@@ -410,17 +434,21 @@ export async function defaultDeps(userId: string): Promise<OrchestrationDeps> {
     // pass — no new reasoning (AC2); its own clarification/HITL gate (saveFileAnalysis) is the save.
     // Running analyze first means the tags that feed the terminal map exist (AC4). An already-tagged
     // file never reaches this runner — advanceRun auto-skips it (AC3).
-    analyze: async (run) => ({ payload: await analyzeFile(run.file_id) }),
+    analyze: async (run) => ({
+      payload: await analyzeFile(requireFileId(run)),
+    }),
 
     // Compare the new file against existing evidence (no write — flags saved only on the user's
     // explicit reconciliation decision).
-    reconcile: async (run) => ({ payload: await reconcileFile(run.file_id) }),
+    reconcile: async (run) => ({
+      payload: await reconcileFile(requireFileId(run)),
+    }),
 
     // Propose a project + evidence records from the file (no write — persisted only on approve).
     // The created project id is captured later, when the user accepts this step's save
     // (`projectLinkOnAccept`), so the interview step can anchor to it.
     propose: async (run) => {
-      const proposal = await proposeFromFile(run.file_id);
+      const proposal = await proposeFromFile(requireFileId(run));
       return { payload: proposal };
     },
 
@@ -429,7 +457,7 @@ export async function defaultDeps(userId: string): Promise<OrchestrationDeps> {
     // the session so its completion drives this step.
     interview: async (run) => {
       const ideps = await interviewDeps(userId);
-      const title = await fileName(run.file_id);
+      const title = await fileName(requireFileId(run));
       const result = run.project_id
         ? await startTimelineInterview(ideps, {
             userId,
@@ -446,7 +474,7 @@ export async function defaultDeps(userId: string): Promise<OrchestrationDeps> {
     // Review the first record the propose step created from this file. The reviewer runs its own
     // bounded pass; flags are persisted only on the user's acceptReview (its HITL gate).
     review: async (run) => {
-      const recordIds = await linkedRecordIds(run.file_id);
+      const recordIds = await linkedRecordIds(requireFileId(run));
       const recordId = recordIds[0];
       if (!recordId) {
         throw new OrchestrationError("no record to review for this file");

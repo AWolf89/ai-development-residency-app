@@ -113,6 +113,17 @@ async function stepThrough(deps: OrchestrationDeps, runId: string) {
   ok(state.cursor === "analyze", "the first step is analyze (AC1, card 57)");
   ok(calls.length === 0, "no agent is called on start");
   ok(rows.get(runId)?.file_id === "f1", "the run is anchored to the file");
+  // card 58 (ADR-0035): a single-file run keeps file_id, has no project anchor, and carries an empty
+  // per-file coverage ledger — the project-anchored shape is additive and does not disturb it (AC2).
+  ok(
+    rows.get(runId)?.project_id === null,
+    "a single-file run has no project anchor"
+  );
+  const cov = rows.get(runId)?.coverage;
+  ok(
+    cov !== undefined && Object.keys(cov).length === 0,
+    "a single-file run starts with an empty coverage ledger"
+  );
 }
 
 // 2. advanceRun calls ONLY the cursor step's propose runner and opens the review gate.
