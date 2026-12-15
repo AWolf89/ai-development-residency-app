@@ -11,6 +11,7 @@ import {
 import { createRun } from "@/lib/orchestrator/machine";
 import { createProjectRun, reduceProject } from "@/lib/orchestrator/cursor";
 import type { FlowRunMeta } from "@/lib/flow/queries";
+import type { ProjectMap } from "@/lib/flow/project-map";
 import ProjectFlowWizard from "./ProjectFlowWizard";
 
 /**
@@ -22,22 +23,24 @@ import ProjectFlowWizard from "./ProjectFlowWizard";
 
 const skipFileAction = vi.fn();
 const getRunFocusAction = vi.fn();
+const getProjectMapAction = vi.fn();
 
 vi.mock("@/lib/orchestrator/actions", () => ({
   advanceRunAction: vi.fn(),
   completeStepAction: vi.fn(),
+  getProjectMapAction: (...args: unknown[]) => getProjectMapAction(...args),
   getRunFocusAction: (...args: unknown[]) => getRunFocusAction(...args),
   resumeRunAction: vi.fn(),
   skipFileAction: (...args: unknown[]) => skipFileAction(...args),
   skipStepAction: vi.fn(),
 }));
-// The focused file's per-step panels are covered by their own tests; stub them so this test owns the
-// project-level composition only.
+// The focused file's per-step panels and the terminal map are covered by their own tests; stub them so
+// this test owns the project-level composition only.
 vi.mock("./FlowStepBody", () => ({
   default: () => <div data-testid="step-body" />,
 }));
-vi.mock("@/app/dashboard/investigations/InvestigationsView", () => ({
-  default: () => <div data-testid="queue" />,
+vi.mock("./ProjectMapPanel", () => ({
+  default: () => <div data-testid="project-map" />,
 }));
 
 const NAMES = { f1: "Resume.pdf", f2: "Slides.pptx" };
@@ -50,7 +53,8 @@ const focus = (fileId: string, fileName: string): FlowRunMeta => ({
 
 function renderWizard(
   project: ReturnType<typeof createProjectRun>,
-  initialFocus: FlowRunMeta | null
+  initialFocus: FlowRunMeta | null,
+  initialMap: ProjectMap | null = null
 ) {
   return render(
     <ProjectFlowWizard
@@ -61,7 +65,7 @@ function renderWizard(
       initialState={createRun()}
       initialProject={project}
       initialProposal={null}
-      initialQueue={null}
+      initialMap={initialMap}
       initialFocus={initialFocus}
       projects={[]}
     />
@@ -71,6 +75,7 @@ function renderWizard(
 beforeEach(() => {
   skipFileAction.mockReset();
   getRunFocusAction.mockReset();
+  getProjectMapAction.mockReset();
 });
 afterEach(() => cleanup());
 
@@ -141,5 +146,16 @@ describe("ProjectFlowWizard (card 61)", () => {
       expect(within(items[0]).getByText("Resume.pdf: Skipped")).toBeTruthy();
       expect(items[1].getAttribute("aria-current")).toBe("step");
     });
+  });
+
+  it("renders the terminal project map once the run is complete (card 62, AC1)", () => {
+    // A fully-walked project rehydrates to the complete outer state; the map is supplied up front.
+    const done = reduceProject(createProjectRun(["f1"]), { type: "file_done" });
+    const map: ProjectMap = { gap: null, queue: [] };
+    renderWizard(done, null, map);
+
+    expect(screen.getByTestId("project-map")).toBeTruthy();
+    // No per-file step body once the project is complete.
+    expect(screen.queryByTestId("step-body")).toBeNull();
   });
 });

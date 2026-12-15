@@ -115,6 +115,9 @@ export default defineConfig({
         "src/lib/orchestrator/machine.ts",
         // Project-scoped flow — pure OUTER per-file cursor over the inner FSM (card 59, ADR-0035).
         "src/lib/orchestrator/cursor.ts",
+        // Project map on completion — pure signal scoping + gap-row assembly (card 62, ADR-0035).
+        // The server query (project-map-queries.ts) and the panel are logic-free boundaries.
+        "src/lib/flow/project-map.ts",
         // Career Summary — pure core + prompt only (the server-only generate.ts/actions.ts and
         // the RLS-scoped read in queries.ts are logic-free Humble Objects, like the others).
         "src/lib/career-summary/types.ts",

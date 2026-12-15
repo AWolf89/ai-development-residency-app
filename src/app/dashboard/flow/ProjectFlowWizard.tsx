@@ -6,11 +6,13 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Card from "@mui/material/Card";
 import CardContent from "@mui/material/CardContent";
+import CircularProgress from "@mui/material/CircularProgress";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import {
   advanceRunAction,
   completeStepAction,
+  getProjectMapAction,
   getRunFocusAction,
   resumeRunAction,
   skipFileAction,
@@ -22,8 +24,8 @@ import type {
 } from "@/lib/orchestrator/orchestrator";
 import type { OrchestrationState } from "@/lib/orchestrator/types";
 import type { ProjectRunState } from "@/lib/orchestrator/cursor";
-import type { InvestigationItem } from "@/lib/investigations/types";
 import type { FlowRunMeta } from "@/lib/flow/queries";
+import type { ProjectMap } from "@/lib/flow/project-map";
 import type { ProjectOption } from "@/components/ProjectPicker";
 import {
   projectFileRail,
@@ -31,10 +33,10 @@ import {
   type FileNames,
 } from "@/lib/flow/project-presentation";
 import { brand, serifStack } from "@/theme-tokens";
-import InvestigationsView from "@/app/dashboard/investigations/InvestigationsView";
 import FlowStepRail from "./FlowStepRail";
 import FlowStepBody from "./FlowStepBody";
 import ProjectFileRail from "./ProjectFileRail";
+import ProjectMapPanel from "./ProjectMapPanel";
 
 type Props = {
   runId: string;
@@ -47,7 +49,11 @@ type Props = {
   /** The OUTER project-run state: the per-file coverage ledger + focused file. */
   initialProject: ProjectRunState;
   initialProposal: StepProposal | null;
-  initialQueue: InvestigationItem[] | null;
+  /**
+   * The terminal project map (project-scoped Gap Check + Investigation Queue), present when the run is
+   * already `complete` on first load; otherwise fetched client-side when the run reaches `complete`.
+   */
+  initialMap: ProjectMap | null;
   /** The focused file's display metadata (name / interview / review record), null when complete. */
   initialFocus: FlowRunMeta | null;
   projects: ProjectOption[];
@@ -80,7 +86,7 @@ export default function ProjectFlowWizard({
   initialState,
   initialProject,
   initialProposal,
-  initialQueue,
+  initialMap,
   initialFocus,
   projects,
 }: Props) {
@@ -89,7 +95,7 @@ export default function ProjectFlowWizard({
   const [proposal, setProposal] = useState<StepProposal | null>(
     initialProposal
   );
-  const [queue, setQueue] = useState<InvestigationItem[] | null>(initialQueue);
+  const [map, setMap] = useState<ProjectMap | null>(initialMap);
   const [focus, setFocus] = useState<FlowRunMeta | null>(initialFocus);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -98,13 +104,13 @@ export default function ProjectFlowWizard({
     setInner(result.state);
     if (result.project) setProject(result.project);
     setProposal(result.proposal);
-    setQueue(result.queue);
   }
 
   /**
-   * Run a Server Action, fold its result in, then refresh the focused file's metadata (its name,
-   * interview status, and the record the review step needs) — the file in focus can change with the
-   * transition, so the panels must re-label. A thrown error surfaces without losing position.
+   * Run a Server Action, fold its result in, then either load the terminal project map (once the run
+   * reaches `complete`) or refresh the focused file's metadata (its name, interview status, and the
+   * record the review step needs) — the file in focus can change with the transition, so the panels
+   * must re-label. A thrown error surfaces without losing position.
    */
   function drive(
     fn: () => Promise<OrchestrationRunResult>,
@@ -116,7 +122,9 @@ export default function ProjectFlowWizard({
         const result = await fn();
         apply(result);
         const nextStatus = result.project?.status ?? project.status;
-        if (nextStatus !== "complete") {
+        if (nextStatus === "complete") {
+          setMap(await getProjectMapAction({ runId }));
+        } else {
           setFocus(await getRunFocusAction({ runId }));
         }
       } catch {
@@ -223,7 +231,8 @@ export default function ProjectFlowWizard({
 
       {project.status === "complete" ? (
         <ProjectCompletePanel
-          queue={queue}
+          map={map}
+          pending={pending}
           projectId={projectId}
           projectName={projectName}
         />
@@ -342,57 +351,75 @@ function ProjectFailedPanel({
 }
 
 /**
- * The project run's terminal surface. Card 61 shows the derived Investigation Queue (already computed
- * and cross-file); the full project-scoped Gap Check + Queue map is card 62.
+ * The project run's terminal surface (card 62, ADR-0035): the whole-project map — a project-scoped Gap
+ * Check + Investigation Queue (`ProjectMapPanel`). The map is fetched server-side when the run is
+ * already complete on load, and client-side the moment the last file settles; while that fetch is in
+ * flight this shows a spinner. A null map after the fetch (a run no longer resolvable) falls back to a
+ * link out rather than a blank screen.
  */
 function ProjectCompletePanel({
-  queue,
+  map,
+  pending,
   projectId,
   projectName,
 }: {
-  queue: InvestigationItem[] | null;
+  map: ProjectMap | null;
+  pending: boolean;
   projectId: string;
   projectName: string;
 }) {
-  const items = queue ?? [];
-  return (
-    <Stack spacing={3}>
+  if (!map) {
+    return (
       <Card variant="outlined" sx={PANEL_CARD_SX}>
         <CardContent>
-          <Stack spacing={2}>
+          {pending ? (
             <Stack
               direction="row"
               spacing={1.5}
-              sx={{ alignItems: "center", flexWrap: "wrap" }}
+              sx={{ alignItems: "center" }}
+              role="status"
             >
-              <Typography variant="h6" component="h2">
-                Investigation queue
-              </Typography>
+              <CircularProgress size={20} />
               <Typography variant="body2" color="text.secondary">
-                Derived from your evidence · {items.length} item
-                {items.length === 1 ? "" : "s"}
+                Building your project map…
               </Typography>
             </Stack>
-            <Typography variant="body2" color="text.secondary">
-              What to investigate next across {projectName}, highest-impact
-              first.
-            </Typography>
-            <InvestigationsView items={items} />
-          </Stack>
+          ) : (
+            <Stack spacing={2}>
+              <Typography variant="body2" color="text.secondary">
+                Your project is finished. Open the gap check and the
+                investigation queue to see what {projectName} demonstrates and
+                what to chase next.
+              </Typography>
+              <Stack direction="row" spacing={1.5} sx={{ flexWrap: "wrap" }}>
+                <Button
+                  variant="contained"
+                  href="/dashboard/gap-check"
+                  sx={PRIMARY_SX}
+                >
+                  Open the gap check
+                </Button>
+                <Button variant="outlined" href="/dashboard/investigations">
+                  Open the queue
+                </Button>
+                <Button
+                  variant="outlined"
+                  href={`/dashboard/projects/${projectId}`}
+                >
+                  Back to {projectName}
+                </Button>
+              </Stack>
+            </Stack>
+          )}
         </CardContent>
       </Card>
-      <Stack direction="row" spacing={1.5} sx={{ flexWrap: "wrap" }}>
-        <Button
-          variant="contained"
-          href="/dashboard/investigations"
-          sx={PRIMARY_SX}
-        >
-          Open the full queue
-        </Button>
-        <Button variant="outlined" href={`/dashboard/projects/${projectId}`}>
-          Back to {projectName}
-        </Button>
-      </Stack>
-    </Stack>
+    );
+  }
+  return (
+    <ProjectMapPanel
+      map={map}
+      projectId={projectId}
+      projectName={projectName}
+    />
   );
 }

@@ -2,7 +2,13 @@
 
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getFlowRunMeta, type FlowRunMeta } from "@/lib/flow/queries";
+import {
+  getFlowRunMeta,
+  getProjectRunMeta,
+  type FlowRunMeta,
+} from "@/lib/flow/queries";
+import { getProjectMap } from "@/lib/flow/project-map-queries";
+import type { ProjectMap } from "@/lib/flow/project-map";
 import {
   startRun,
   advanceRun,
@@ -111,6 +117,22 @@ export async function resumeRunAction(params: {
 }): Promise<OrchestrationRunResult> {
   const userId = await requireUserId();
   return resumeRun(await defaultDeps(userId), { runId: params.runId, userId });
+}
+
+/**
+ * Read the terminal project map for a completed project run (card 62, ADR-0035): the project-scoped
+ * Gap Check + Investigation Queue (derive-on-read, no model call). Resolves the run's project via the
+ * RLS-scoped metadata read, so a run that is not the user's (or not a project run) returns null. The
+ * client wizard calls this once the run reaches `complete`.
+ */
+export async function getProjectMapAction(params: {
+  runId: string;
+}): Promise<ProjectMap | null> {
+  const userId = await requireUserId();
+  const supabase = await createClient();
+  const meta = await getProjectRunMeta(supabase, params.runId);
+  if (!meta) return null;
+  return getProjectMap(supabase, userId, meta.projectId);
 }
 
 /** Read the current position (and the Investigation Queue once complete). */

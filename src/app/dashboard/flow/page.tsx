@@ -12,6 +12,7 @@ import {
   startProjectRunAction,
 } from "@/lib/orchestrator/actions";
 import { getFlowRunMeta, getProjectRunMeta } from "@/lib/flow/queries";
+import { getProjectMap } from "@/lib/flow/project-map-queries";
 import { getProjects } from "@/lib/projects/queries";
 import { serifStack } from "@/theme-tokens";
 import FlowStart from "./FlowStart";
@@ -78,6 +79,12 @@ export default async function FlowPage({
         const fileNames = Object.fromEntries(
           projectMeta.files.map((f) => [f.id, f.name])
         );
+        // The terminal project map is only needed (and only cheap to compute) once the run is complete;
+        // otherwise the wizard fetches it client-side when the last file settles (card 62).
+        const initialMap =
+          result.project.status === "complete"
+            ? await getProjectMap(supabase, user.id, projectMeta.projectId)
+            : null;
         return (
           <Box sx={PAGE_SX}>
             <ProjectFlowWizard
@@ -88,7 +95,7 @@ export default async function FlowPage({
               initialState={result.state}
               initialProject={result.project}
               initialProposal={result.proposal}
-              initialQueue={result.queue}
+              initialMap={initialMap}
               initialFocus={focus}
               projects={projectRows.map((p) => ({ id: p.id, name: p.name }))}
             />
