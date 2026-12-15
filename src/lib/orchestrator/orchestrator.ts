@@ -17,9 +17,15 @@ import { collectSignals } from "@/lib/investigations/signals";
 import { buildQueue } from "@/lib/investigations/build";
 import type { InvestigationItem } from "@/lib/investigations/types";
 import { createRun, reduce } from "./machine";
+import {
+  createProjectRun,
+  reduceProject,
+  type ProjectRunState,
+} from "./cursor";
 import type { OrchestrationRunRow } from "./queries";
 import type {
   CoverageLedger,
+  OrchestrationEvent,
   OrchestrationState,
   StepKey,
   StepLedger,
@@ -34,6 +40,13 @@ import type {
  * (injected as `runners`), then records that the user's own save happened via `completeStep`. All
  * dependencies are injected so the whole flow is tested with fakes (no network, no DB). RLS scopes
  * every query to the signed-in owner, and each op re-checks ownership defensively (AC5).
+ *
+ * Project fan-out (ADR-0035, card 60). The same boundary also drives a PROJECT run: `startRun` accepts
+ * a `{ projectId }` anchor, enumerates the project's files into the per-file `coverage` ledger (card
+ * 58), and walks each file through the SAME inner runners — one file in focus at a time (its id in the
+ * row's `file_id`), its outcome recorded in the ledger by the pure OUTER cursor (`cursor.ts`). The
+ * single-file path is unchanged; a run is project-anchored iff it carries a coverage ledger. The
+ * boundary still saves nothing: each file's side effects pass its own agent's accept-only HITL gate.
  */
 
 /** A domain error for the orchestration boundary (command/query separation: mutations throw). */
@@ -65,6 +78,9 @@ export type RunPatch = Partial<
     | "status"
     | "steps"
     | "coverage"
+    // The focused file of a project run moves as the outer cursor advances (ADR-0035); a single-file
+    // run never patches it (its anchor is fixed).
+    | "file_id"
     | "cursor"
     | "failure_step"
     | "project_id"
@@ -108,6 +124,17 @@ export type OrchestrationDeps = {
    * boundary test drives both branches without a DB.
    */
   isFileAnalyzed: (fileId: string) => Promise<boolean>;
+  /**
+   * The ids of the files to walk for a project run, in order (ADR-0035, card 60) — or `null` when the
+   * project is not the signed-in user's, so the boundary REFUSES another user's project (AC5). RLS
+   * scopes the real query to the owner; the null signal keeps the ownership decision in the tested
+   * core, mirroring `loadOwned`. An owned project with no files returns `[]` (a run that completes at
+   * once). Injected so the boundary test drives own / not-owned / empty without a DB.
+   */
+  listProjectFiles: (params: {
+    userId: string;
+    projectId: string;
+  }) => Promise<string[] | null>;
   repo: OrchestrationRepository;
 };
 
@@ -116,7 +143,13 @@ export type StepProposal = { step: StepKey; payload: unknown };
 
 export type OrchestrationRunResult = {
   runId: string;
+  /** For a single-file run, its step FSM; for a project run, the FOCUSED file's step FSM. */
   state: OrchestrationState;
+  /**
+   * The OUTER project-run state (per-file coverage + focused file), present only for a project run
+   * (ADR-0035). Absent/undefined for a single-file run, which leaves the single-file path unchanged.
+   */
+  project?: ProjectRunState;
   /** The proposal to review for the step just advanced, when one was produced. */
   proposal: StepProposal | null;
   /** The Investigation Queue, present only once the run is `complete`. */
@@ -179,11 +212,17 @@ async function queueIfComplete(
 
 // --- Public operations the Server Actions call (one per user action). ---
 
-/** Start a fresh flow anchored to an uploaded file. No agent runs yet; call `advanceRun` next. */
+/**
+ * Start a fresh flow. Anchored to an uploaded FILE (`{ fileId }`) or, for a project run, to a PROJECT
+ * (`{ projectId }`, ADR-0035) — which enumerates its files into the coverage ledger. No agent runs
+ * yet; call `advanceRun` next.
+ */
 export async function startRun(
   deps: OrchestrationDeps,
-  params: { userId: string; fileId: string }
+  params:
+    { userId: string; fileId: string } | { userId: string; projectId: string }
 ): Promise<OrchestrationRunResult> {
+  if ("projectId" in params) return startProjectRun(deps, params);
   const fresh = createRun();
   const { id } = await deps.repo.createRun({
     user_id: params.userId,
@@ -210,6 +249,7 @@ export async function advanceRun(
   params: { runId: string; userId: string }
 ): Promise<OrchestrationRunResult> {
   const row = await loadOwned(deps, params.runId, params.userId);
+  if (isProjectRun(row)) return advanceProjectRun(deps, row);
   const state = rehydrate(row);
   if (state.status !== "running" || state.cursor === null) {
     return {
@@ -279,6 +319,7 @@ export async function completeStep(
   params: { runId: string; userId: string }
 ): Promise<OrchestrationRunResult> {
   const row = await loadOwned(deps, params.runId, params.userId);
+  if (isProjectRun(row)) return completeProjectStep(deps, row);
   const state = rehydrate(row);
   const linkPatch = await projectLinkOnAccept(deps, row, state);
   const next = reduce(state, { type: "step_accepted" });
@@ -297,6 +338,7 @@ export async function skipStep(
   params: { runId: string; userId: string }
 ): Promise<OrchestrationRunResult> {
   const row = await loadOwned(deps, params.runId, params.userId);
+  if (isProjectRun(row)) return skipProjectStep(deps, row);
   const next = reduce(rehydrate(row), { type: "step_skipped" });
   await deps.repo.updateRun(params.runId, toPatch(next));
   return {
@@ -307,12 +349,39 @@ export async function skipStep(
   };
 }
 
+/**
+ * Skip the entire focused FILE of a project run (ADR-0035, card 61, AC4): mark it `skipped` in the
+ * coverage ledger and advance the outer cursor to the next file — distinct from `skipStep`, which
+ * only skips one inner step of the current file. This is a position-only transition already defined
+ * by the pure outer cursor (`file_skipped`); it saves nothing. Only valid for a project run, and only
+ * while a file is in focus (a failed file must be resumed first — the pure cursor ignores it when
+ * failed). A single-file run has no file-level skip.
+ */
+export async function skipFile(
+  deps: OrchestrationDeps,
+  params: { runId: string; userId: string }
+): Promise<OrchestrationRunResult> {
+  const row = await loadOwned(deps, params.runId, params.userId);
+  if (!isProjectRun(row)) {
+    throw new OrchestrationError("skipFile is only valid for a project run");
+  }
+  const next = reduceProject(rehydrateProject(row), { type: "file_skipped" });
+  await deps.repo.updateRun(row.id, toProjectPatch(next));
+  return projectResult(
+    row.id,
+    next,
+    null,
+    await queueIfProjectComplete(deps, next)
+  );
+}
+
 /** Resume a failed run: re-open the failed step as pending. The caller then calls `advanceRun`. */
 export async function resumeRun(
   deps: OrchestrationDeps,
   params: { runId: string; userId: string }
 ): Promise<OrchestrationRunResult> {
   const row = await loadOwned(deps, params.runId, params.userId);
+  if (isProjectRun(row)) return resumeProjectRun(deps, row);
   const next = reduce(rehydrate(row), { type: "resume" });
   await deps.repo.updateRun(params.runId, toPatch(next));
   return { runId: params.runId, state: next, proposal: null, queue: null };
@@ -324,6 +393,7 @@ export async function getRun(
   params: { runId: string; userId: string }
 ): Promise<OrchestrationRunResult> {
   const row = await loadOwned(deps, params.runId, params.userId);
+  if (isProjectRun(row)) return getProjectRun(deps, row);
   const state = rehydrate(row);
   return {
     runId: params.runId,
@@ -331,6 +401,260 @@ export async function getRun(
     proposal: null,
     queue: await queueIfComplete(deps, state),
   };
+}
+
+// --- Project fan-out (ADR-0035, card 60): drive the pure OUTER cursor (cursor.ts) over a project's
+//     files, reusing the SAME inner runners one file at a time. The boundary still saves nothing. ---
+
+/**
+ * A run is PROJECT-anchored iff it carries a per-file coverage ledger — or has no focused file, which
+ * is how an empty project (zero files) is recorded. A single-file run invariantly keeps a non-null
+ * `file_id` and an empty ledger (no op ever changes either), so the two shapes never collide.
+ */
+function isProjectRun(row: OrchestrationRunRow): boolean {
+  return Object.keys(row.coverage ?? {}).length > 0 || row.file_id === null;
+}
+
+/**
+ * The focused file's INNER status, derived from its ledger. The row has a single `status` column,
+ * which for a project run holds the OUTER status; the inner status is a pure function of (steps,
+ * cursor, failureStep) — exactly the states `machine.ts` produces — so it needs no column of its own.
+ */
+function deriveInnerStatus(
+  steps: StepLedger,
+  cursor: StepKey | null,
+  failureStep: StepKey | null
+): OrchestrationState["status"] {
+  if (cursor === null) return "complete";
+  if (failureStep !== null) return "failed";
+  if (steps[cursor] === "awaiting_review") return "awaiting_review";
+  return "running";
+}
+
+/**
+ * Rebuild the OUTER project-run state from the persisted row (the project analogue of `rehydrate`).
+ * The focused file lives in `file_id`; the ledger in `coverage`; the focused file's inner FSM in the
+ * same `steps`/`cursor`/`failure_step` columns a single-file run uses, with its status derived.
+ */
+function rehydrateProject(row: OrchestrationRunRow): ProjectRunState {
+  const coverage = (row.coverage ?? {}) as CoverageLedger;
+  const inner: OrchestrationState = {
+    status: deriveInnerStatus(row.steps, row.cursor, row.failure_step),
+    steps: row.steps,
+    cursor: row.cursor,
+    failureStep: row.failure_step,
+  };
+  return {
+    status: row.status,
+    files: Object.keys(coverage),
+    coverage,
+    cursor: row.file_id,
+    inner,
+    failureFile: row.status === "failed" ? row.file_id : null,
+  };
+}
+
+/**
+ * The persistable slice of a project-run state: the OUTER status/coverage/focused file plus the
+ * focused file's INNER ledger. `project_id` (the anchor) is never in the patch — it never changes.
+ */
+function toProjectPatch(state: ProjectRunState): RunPatch {
+  return {
+    status: state.status,
+    coverage: state.coverage,
+    file_id: state.cursor,
+    steps: state.inner.steps,
+    cursor: state.inner.cursor,
+    failure_step: state.inner.failureStep,
+  };
+}
+
+/** Surface the queue only when the whole project run is complete (same policy as `queueIfComplete`). */
+async function queueIfProjectComplete(
+  deps: OrchestrationDeps,
+  state: ProjectRunState
+): Promise<InvestigationItem[] | null> {
+  return state.status === "complete" ? deps.loadQueue() : null;
+}
+
+/** Shape a project-run result: `state` is the FOCUSED file's inner FSM, `project` the outer state. */
+function projectResult(
+  runId: string,
+  state: ProjectRunState,
+  proposal: StepProposal | null,
+  queue: InvestigationItem[] | null
+): OrchestrationRunResult {
+  return { runId, state: state.inner, project: state, proposal, queue };
+}
+
+/**
+ * Forward one inner transition to the focused file, then resolve the file's outer fate: a completed
+ * inner flow settles the file (`file_done`) and advances the outer cursor to the next one; a failed
+ * inner step fails the file (`file_failed`), leaving prior files intact. The two levels stay
+ * explicitly separated — the inner FSM never silently settles a file (cursor.ts).
+ */
+function applyInner(
+  state: ProjectRunState,
+  event: OrchestrationEvent
+): ProjectRunState {
+  const next = reduceProject(state, { type: "inner_event", event });
+  if (next.inner.status === "complete") {
+    return reduceProject(next, { type: "file_done" });
+  }
+  if (next.inner.status === "failed") {
+    return reduceProject(next, { type: "file_failed" });
+  }
+  return next;
+}
+
+/**
+ * Start a project run: enumerate the project's files into a fresh coverage ledger and focus the first
+ * (ADR-0035). A project that is not the user's is REFUSED (AC5); an owned empty project completes at
+ * once. No agent runs yet; call `advanceRun` next. The boundary never saves — only position is written.
+ */
+async function startProjectRun(
+  deps: OrchestrationDeps,
+  params: { userId: string; projectId: string }
+): Promise<OrchestrationRunResult> {
+  const fileIds = await deps.listProjectFiles({
+    userId: params.userId,
+    projectId: params.projectId,
+  });
+  if (fileIds === null) {
+    throw new OrchestrationError("orchestration project not found");
+  }
+  const run = createProjectRun(fileIds);
+  const { id } = await deps.repo.createRun({
+    user_id: params.userId,
+    // The focused file (null for an empty, already-complete project); the project is the anchor.
+    file_id: run.cursor,
+    project_id: params.projectId,
+    interview_session_id: null,
+    status: run.status,
+    steps: run.inner.steps,
+    coverage: run.coverage,
+    cursor: run.inner.cursor,
+    failure_step: run.inner.failureStep,
+  });
+  return projectResult(id, run, null, await queueIfProjectComplete(deps, run));
+}
+
+/**
+ * Advance a project run: run the FOCUSED file's current inner step through the SAME runners as a
+ * single-file run (the runners read `row.file_id`, which is the focused file), open its review gate,
+ * and persist. A thrown step fails the file (resumable); an already-analysed file auto-skips analyze
+ * (AC3 parity). The boundary never saves — each proposal still awaits the agent's own accept gate.
+ */
+async function advanceProjectRun(
+  deps: OrchestrationDeps,
+  row: OrchestrationRunRow
+): Promise<OrchestrationRunResult> {
+  const state = rehydrateProject(row);
+  if (
+    state.status !== "running" ||
+    state.cursor === null ||
+    state.inner.cursor === null
+  ) {
+    return projectResult(
+      row.id,
+      state,
+      null,
+      await queueIfProjectComplete(deps, state)
+    );
+  }
+  const file = state.cursor;
+  const step = state.inner.cursor;
+  // AC3 parity with the single-file flow: never analyse a file twice.
+  if (step === "analyze" && (await deps.isFileAnalyzed(file))) {
+    const next = applyInner(state, { type: "step_skipped" });
+    await deps.repo.updateRun(row.id, toProjectPatch(next));
+    return projectResult(
+      row.id,
+      next,
+      null,
+      await queueIfProjectComplete(deps, next)
+    );
+  }
+  try {
+    const { payload, patch } = await deps.runners[step](row);
+    const next = applyInner(state, { type: "step_proposed" });
+    await deps.repo.updateRun(row.id, { ...patch, ...toProjectPatch(next) });
+    return projectResult(row.id, next, { step, payload }, null);
+  } catch {
+    const next = applyInner(state, { type: "step_failed" });
+    await deps.repo.updateRun(row.id, toProjectPatch(next));
+    return projectResult(row.id, next, null, null);
+  }
+}
+
+/**
+ * Record that the focused file's current inner step was saved (its own agent gate fired) and advance.
+ * When this completes the file's inner flow, the file is settled and the outer cursor moves to the
+ * next file; when it was the last file, the whole run completes and surfaces the queue.
+ */
+async function completeProjectStep(
+  deps: OrchestrationDeps,
+  row: OrchestrationRunRow
+): Promise<OrchestrationRunResult> {
+  const state = rehydrateProject(row);
+  if (state.status !== "awaiting_review") {
+    return projectResult(
+      row.id,
+      state,
+      null,
+      await queueIfProjectComplete(deps, state)
+    );
+  }
+  const next = applyInner(state, { type: "step_accepted" });
+  await deps.repo.updateRun(row.id, toProjectPatch(next));
+  return projectResult(
+    row.id,
+    next,
+    null,
+    await queueIfProjectComplete(deps, next)
+  );
+}
+
+/** Skip the focused file's current inner step and advance (settling the file if it was the last step). */
+async function skipProjectStep(
+  deps: OrchestrationDeps,
+  row: OrchestrationRunRow
+): Promise<OrchestrationRunResult> {
+  const state = rehydrateProject(row);
+  const next = applyInner(state, { type: "step_skipped" });
+  await deps.repo.updateRun(row.id, toProjectPatch(next));
+  return projectResult(
+    row.id,
+    next,
+    null,
+    await queueIfProjectComplete(deps, next)
+  );
+}
+
+/** Resume a failed project run: re-open exactly the failed file with a fresh inner run; prior files
+ * stay settled (AC4). The caller then calls `advanceRun`. */
+async function resumeProjectRun(
+  deps: OrchestrationDeps,
+  row: OrchestrationRunRow
+): Promise<OrchestrationRunResult> {
+  const state = rehydrateProject(row);
+  const next = reduceProject(state, { type: "resume" });
+  await deps.repo.updateRun(row.id, toProjectPatch(next));
+  return projectResult(row.id, next, null, null);
+}
+
+/** Read a project run's current position (and, when complete, the queue). No side effects. */
+async function getProjectRun(
+  deps: OrchestrationDeps,
+  row: OrchestrationRunRow
+): Promise<OrchestrationRunResult> {
+  const state = rehydrateProject(row);
+  return projectResult(
+    row.id,
+    state,
+    null,
+    await queueIfProjectComplete(deps, state)
+  );
 }
 
 // --- Production dependencies (compose the real entry points; RLS-scoped under the caller). ---
@@ -417,6 +741,32 @@ export async function defaultDeps(userId: string): Promise<OrchestrationDeps> {
     ).toString();
   }
 
+  /**
+   * The ids of a project's files, in upload order, for a project run (ADR-0035) — or `null` when the
+   * project is not the signed-in user's, so the boundary refuses it (AC5). Ownership is confirmed by
+   * a user-scoped read of the project row (RLS also enforces it); the file read is user-scoped too, so
+   * only the owner's files are ever walked. An owned project with no files returns `[]`.
+   */
+  async function listProjectFiles(params: {
+    userId: string;
+    projectId: string;
+  }): Promise<string[] | null> {
+    const { data: project } = await supabase
+      .from("projects")
+      .select("id")
+      .eq("id", params.projectId)
+      .eq("user_id", params.userId)
+      .maybeSingle();
+    if (!project) return null;
+    const { data } = await supabase
+      .from("files")
+      .select("id")
+      .eq("project_id", params.projectId)
+      .eq("user_id", params.userId)
+      .order("created_at", { ascending: true });
+    return ((data ?? []) as { id: string }[]).map((r) => r.id);
+  }
+
   /** True once this file has an analysis status — used to auto-skip the analyze step (AC3). */
   async function fileAlreadyAnalyzed(fileId: string): Promise<boolean> {
     const { data } = await supabase
@@ -489,6 +839,7 @@ export async function defaultDeps(userId: string): Promise<OrchestrationDeps> {
     loadQueue: async () => buildQueue(await collectSignals(supabase, userId)),
     resolveProjectId: projectForFile,
     isFileAnalyzed: fileAlreadyAnalyzed,
+    listProjectFiles,
     repo,
   };
 }

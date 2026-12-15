@@ -11,6 +11,7 @@ import {
   advanceRun,
   completeStep,
   skipStep,
+  skipFile,
   resumeRun,
   getRun,
   rehydrate,
@@ -59,6 +60,10 @@ function fakeDeps(
   opts?: {
     resolveProjectId?: (fileId: string) => Promise<string | null>;
     isFileAnalyzed?: (fileId: string) => Promise<boolean>;
+    listProjectFiles?: (params: {
+      userId: string;
+      projectId: string;
+    }) => Promise<string[] | null>;
   }
 ) {
   const { repo, rows } = fakeRepo();
@@ -93,6 +98,9 @@ function fakeDeps(
     resolveProjectId: opts?.resolveProjectId ?? (async () => null),
     // By default the anchored file is not yet analysed, so the analyze step runs normally.
     isFileAnalyzed: opts?.isFileAnalyzed ?? (async () => false),
+    // Single-file runs never enumerate a project; a stub keeps the dep shape complete. A project-run
+    // test overrides this to return the files to fan out over (or null for a not-owned project).
+    listProjectFiles: opts?.listProjectFiles ?? (async () => null),
     repo,
   };
   return { deps, rows, calls, queueLoads: () => queueLoads };
@@ -403,6 +411,115 @@ async function stepThrough(deps: OrchestrationDeps, runId: string) {
     rows.get(runId)?.status === "failed",
     "the failure is persisted so the run resumes from analyze"
   );
+}
+
+// 14. a PROJECT run (ADR-0035) enumerates the project's files into the coverage ledger, focuses the
+//     first, and runs no agent yet — the fan-out boundary the project wizard drives (card 61).
+{
+  const { deps, rows, calls } = fakeDeps(undefined, {
+    listProjectFiles: async () => ["f1", "f2"],
+  });
+  const { runId, state, project } = await startRun(deps, {
+    userId: USER,
+    projectId: "proj-1",
+  });
+  ok(project !== undefined, "a project run returns the outer project state");
+  ok(
+    project?.files.join(",") === "f1,f2",
+    "the project's files are enumerated in walk order"
+  );
+  ok(project?.cursor === "f1", "the first file is in focus");
+  ok(state.cursor === "analyze", "the focused file starts at analyze");
+  ok(calls.length === 0, "no agent runs on a project start");
+  const row = rows.get(runId);
+  ok(
+    row?.project_id === "proj-1" && row?.file_id === "f1",
+    "the row anchors the project and focuses the first file"
+  );
+  ok(
+    row !== undefined &&
+      row.coverage.f1 === "pending" &&
+      row.coverage.f2 === "pending",
+    "the coverage ledger starts every file pending"
+  );
+}
+
+// 15. skipFile (card 61, AC4) marks the whole focused file skipped and advances to the next; skipping
+//     the last file completes the run and surfaces the queue. No agent ever runs.
+{
+  const { deps, rows, calls, queueLoads } = fakeDeps(undefined, {
+    listProjectFiles: async () => ["f1", "f2"],
+  });
+  const { runId } = await startRun(deps, { userId: USER, projectId: "proj-1" });
+
+  const afterFirst = await skipFile(deps, { runId, userId: USER });
+  ok(
+    afterFirst.project?.coverage.f1 === "skipped",
+    "skipFile marks the focused file skipped"
+  );
+  ok(afterFirst.project?.cursor === "f2", "the next file comes into focus");
+  ok(afterFirst.project?.status === "running", "the run keeps going");
+
+  const afterSecond = await skipFile(deps, { runId, userId: USER });
+  ok(
+    afterSecond.project?.coverage.f2 === "skipped",
+    "skipping the last file marks it skipped"
+  );
+  ok(
+    afterSecond.project?.status === "complete",
+    "skipping the last file completes the run"
+  );
+  ok(
+    afterSecond.queue !== null,
+    "the Investigation Queue surfaces on complete"
+  );
+  ok(calls.length === 0, "no agent ran across the skips (nothing saved)");
+  ok(
+    rows.get(runId)?.status === "complete",
+    "the completion is persisted (resumes complete)"
+  );
+  ok(queueLoads() === 1, "the queue is read once, only on completion");
+}
+
+// 16. an empty project (no files) completes at once and starts no step — the project page guards this
+//     before starting a run, but the boundary stays correct if one is created (card 61, AC5).
+{
+  const { deps, calls } = fakeDeps(undefined, {
+    listProjectFiles: async () => [],
+  });
+  const { project } = await startRun(deps, {
+    userId: USER,
+    projectId: "proj-empty",
+  });
+  ok(
+    project?.status === "complete",
+    "an empty project run is complete immediately"
+  );
+  ok(project?.files.length === 0, "it walks no files");
+  ok(calls.length === 0, "and runs no agent");
+}
+
+// 17. a project that is not the user's is refused (listProjectFiles → null), and skipFile rejects a
+//     single-file run (there is no file-level skip without a project) — RLS parity in the core (AC5).
+{
+  const { deps } = fakeDeps(undefined, { listProjectFiles: async () => null });
+  let refused = false;
+  try {
+    await startRun(deps, { userId: OTHER, projectId: "not-mine" });
+  } catch {
+    refused = true;
+  }
+  ok(refused, "startRun refuses a project that is not the user's");
+
+  const single = fakeDeps();
+  const { runId } = await startRun(single.deps, { userId: USER, fileId: "f1" });
+  let rejected = false;
+  try {
+    await skipFile(single.deps, { runId, userId: USER });
+  } catch {
+    rejected = true;
+  }
+  ok(rejected, "skipFile rejects a single-file run (no file-level skip)");
 }
 
 console.log(`\n${pass} checks passed`);

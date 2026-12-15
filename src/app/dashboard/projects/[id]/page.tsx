@@ -11,6 +11,7 @@ import { getProject, getProjectHub, getProjects } from "@/lib/projects/queries";
 import { getUserFiles } from "@/lib/decision-records/queries";
 import { getFiles } from "@/lib/files/queries";
 import { getTargetRoles } from "@/lib/target-roles/queries";
+import { getActiveProjectRunId } from "@/lib/flow/queries";
 import {
   CLAIM_BADGE_META,
   DISPLAY_STATUS_META,
@@ -20,6 +21,7 @@ import StatusChip from "@/components/StatusChip";
 import PageHeading from "@/components/PageHeading";
 import { brand } from "@/theme-tokens";
 import ProjectActions from "./ProjectActions";
+import BuildEvidenceAction from "./BuildEvidenceAction";
 import EvidenceUploader from "./EvidenceUploader";
 import AddDecisionDialogButton from "./AddDecisionDialogButton";
 import AddLearningMomentDialogButton from "./AddLearningMomentDialogButton";
@@ -134,13 +136,14 @@ export default async function ProjectHubPage({
   // Fetch the hub alongside the data the in-section "+ Add" dialogs need (card 38): the
   // existing create forms are pre-scoped to this project. All reads are RLS-scoped to the
   // signed-in user, so a project they do not own is never reachable here.
-  const [hub, decisionFiles, momentFiles, roleRows, projectRows] =
+  const [hub, decisionFiles, momentFiles, roleRows, projectRows, activeRunId] =
     await Promise.all([
       getProjectHub(supabase, user.id, id),
       getUserFiles(supabase, user.id),
       getFiles(supabase, user.id),
       getTargetRoles(supabase, user.id),
       getProjects(supabase, user.id),
+      getActiveProjectRunId(supabase, id),
     ]);
   if (!hub) {
     notFound();
@@ -188,7 +191,20 @@ export default async function ProjectHubPage({
             </Stack>
           }
           subtitle={subtitle || undefined}
-          action={<ProjectActions projectId={project.id} />}
+          action={
+            <Stack
+              direction={{ xs: "column", sm: "row" }}
+              spacing={1.5}
+              sx={{ alignItems: { sm: "flex-start" } }}
+            >
+              <BuildEvidenceAction
+                projectId={project.id}
+                fileCount={hub.files.length}
+                existingRunId={activeRunId}
+              />
+              <ProjectActions projectId={project.id} />
+            </Stack>
+          }
         />
 
         <Stack spacing={1}>
