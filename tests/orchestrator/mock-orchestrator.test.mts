@@ -469,7 +469,10 @@ async function stepThrough(deps: OrchestrationDeps, runId: string) {
     afterSecond.project?.status === "complete",
     "skipping the last file completes the run"
   );
-  ok(afterSecond.queue !== null, "the Investigation Queue surfaces on complete");
+  ok(
+    afterSecond.queue !== null,
+    "the Investigation Queue surfaces on complete"
+  );
   ok(calls.length === 0, "no agent ran across the skips (nothing saved)");
   ok(
     rows.get(runId)?.status === "complete",
