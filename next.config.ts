@@ -21,7 +21,9 @@ function supabaseOrigin(): string {
 // surfaces violations in the console/report endpoint without blocking, so we can
 // tighten toward an enforcing policy (nonce-based script-src) in a follow-up.
 const SUPABASE_ORIGIN = supabaseOrigin();
-const frameSrc = ["frame-src 'self'", SUPABASE_ORIGIN].filter(Boolean).join(" ");
+const frameSrc = ["frame-src 'self'", SUPABASE_ORIGIN]
+  .filter(Boolean)
+  .join(" ");
 const contentSecurityPolicy = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
