@@ -380,4 +380,67 @@ async function walkFile(deps: OrchestrationDeps, runId: string) {
   );
 }
 
+// 12. QA F2 (card #64) — the persisted `coverage` is a jsonb column and Postgres does NOT preserve
+//     JSON key insertion order. When the stored ledger's keys come back in a DIFFERENT order from the
+//     walk order and the focus has advanced mid-list, the run must still walk EVERY file and complete
+//     only when none remain. Before the fix, `rehydrateProject` rebuilt the walk list from
+//     `Object.keys(coverage)`, so the forward-only outer cursor skipped the files ordered before the
+//     focus and `settleAndAdvance` completed early with files never walked.
+{
+  const { deps, rows, calls } = fakeProjectDeps({
+    files: { p: ["A", "B", "C"] }, // listProjectFiles returns the TRUE walk order (created_at asc)
+  });
+  const { runId } = await startRun(deps, { userId: USER, projectId: "p" });
+
+  // Simulate Postgres jsonb reordering: rewrite the stored coverage with its keys in a scrambled
+  // order (e.g. "C","A","B") while keeping each file's status. The row's file_id (focus) stays "A".
+  const stored = rows.get(runId)!;
+  const scrambled = {
+    C: stored.coverage.C,
+    A: stored.coverage.A,
+    B: stored.coverage.B,
+  };
+  rows.set(runId, { ...stored, coverage: scrambled });
+
+  // Walk all three files end to end. With the bug, this skipped C (focus A → B → complete).
+  await walkFile(deps, runId); // A
+  const afterB = await walkFile(deps, runId); // B
+  ok(
+    afterB.project!.status === "running" && afterB.project!.cursor === "C",
+    "after B the run is still running and advances to C (not completed early despite jsonb reorder)"
+  );
+  const afterC = await walkFile(deps, runId); // C
+
+  const walkedFiles = new Set(calls.map((c) => c.file));
+  ok(
+    walkedFiles.has("A") && walkedFiles.has("B") && walkedFiles.has("C"),
+    "every project file is walked despite the scrambled jsonb key order (QA F2)"
+  );
+  ok(
+    afterC.project!.status === "complete" &&
+      afterC.project!.coverage.A === "done" &&
+      afterC.project!.coverage.B === "done" &&
+      afterC.project!.coverage.C === "done",
+    "the run completes only when all files are done — none skipped (QA F2)"
+  );
+}
+
+// 13. QA F2 — a RELOADED project run rebuilds its walk order from the files table, not jsonb keys, so
+//     the displayed "N files walked" / per-file rail order is stable regardless of ledger key order.
+{
+  const { deps, rows } = fakeProjectDeps({ files: { p: ["A", "B", "C"] } });
+  const { runId } = await startRun(deps, { userId: USER, projectId: "p" });
+  const stored = rows.get(runId)!;
+  // jsonb returns the keys in a different order than they were inserted.
+  rows.set(runId, {
+    ...stored,
+    coverage: { C: "pending", B: "pending", A: "pending" },
+  });
+  const read = await getRun(deps, { runId, userId: USER });
+  ok(
+    JSON.stringify(read.project!.files) === JSON.stringify(["A", "B", "C"]),
+    "getRun rebuilds the walk order from the files table (created_at asc), not jsonb keys (QA F2)"
+  );
+}
+
 console.log(`\n${pass} checks passed`);
