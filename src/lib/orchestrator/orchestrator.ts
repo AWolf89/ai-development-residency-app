@@ -759,7 +759,7 @@ export async function defaultDeps(userId: string): Promise<OrchestrationDeps> {
     return row?.project_id ?? null;
   }
 
-  /** The file's name, used as the interview title. */
+  /** The file's name, used as a single-file interview's title. */
   async function fileName(fileId: string): Promise<string> {
     const { data } = await supabase
       .from("files")
@@ -768,6 +768,24 @@ export async function defaultDeps(userId: string): Promise<OrchestrationDeps> {
       .maybeSingle();
     return (
       (data as { file_name: string } | null)?.file_name ?? "Uploaded file"
+    ).toString();
+  }
+
+  /**
+   * The project's name, used as a PROJECT-scoped interview's title (QA F6). A project run's interview
+   * is a timeline-anchored Decision-Point Interview that roams the WHOLE project's files, so titling it
+   * with the one focused file's name made the header name a different file than the questions grounded
+   * on (each question shows its own `grounding_citation.title`). The project name makes the header
+   * honestly project-wide and consistent with the roaming questions.
+   */
+  async function projectName(projectId: string): Promise<string> {
+    const { data } = await supabase
+      .from("projects")
+      .select("name")
+      .eq("id", projectId)
+      .maybeSingle();
+    return (
+      (data as { name: string } | null)?.name ?? "Your project"
     ).toString();
   }
 
@@ -833,18 +851,22 @@ export async function defaultDeps(userId: string): Promise<OrchestrationDeps> {
     },
 
     // Start the interview sub-FSM. Timeline-anchored when a project is linked, else the plain loop.
-    // The whole interview runs through its OWN actions + HITL gate; this only opens it and links
-    // the session so its completion drives this step.
+    // A project-scoped interview roams the whole project's files, so it is titled with the PROJECT
+    // name (not the one focused file) — otherwise the header named a different file than the questions
+    // grounded on (QA F6). A single-file interview keeps the file name. The whole interview runs
+    // through its OWN actions + HITL gate; this only opens it and links the session.
     interview: async (run) => {
       const ideps = await interviewDeps(userId);
-      const title = await fileName(requireFileId(run));
       const result = run.project_id
         ? await startTimelineInterview(ideps, {
             userId,
-            title,
+            title: await projectName(run.project_id),
             projectId: run.project_id,
           })
-        : await startInterview(ideps, { userId, title });
+        : await startInterview(ideps, {
+            userId,
+            title: await fileName(requireFileId(run)),
+          });
       return {
         payload: result,
         patch: { interview_session_id: result.sessionId },
