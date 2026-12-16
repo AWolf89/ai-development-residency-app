@@ -68,21 +68,36 @@ export function summaryLine(summary: ClaimSummary): string {
   return parts.join(" · ");
 }
 
-/** A filter facet is a category or the catch-all "all". */
-export type Facet = ClaimCategory | "all";
+/**
+ * A filter facet is a category, the catch-all "all", or "unfiled" — the claims with no competency
+ * set. Competency (`decision_records.category`) is modelled but only user-set via the record form;
+ * agent-created records leave it null, so without an "Unfiled" bucket the four competency counts
+ * summed to 0 while "All" showed the real total and clicking a competency emptied the list for no
+ * visible reason (QA F3). "Unfiled" gives those claims a home so the counts add up and every tab
+ * filters to its claims, while the four competency tabs still bucket correctly once a claim is filed.
+ */
+export type Facet = ClaimCategory | "all" | "unfiled";
+
+/** The key + label for the "no competency set" bucket (not a `ClaimCategory`). */
+const UNFILED_FACET = "unfiled" as const;
+const UNFILED_LABEL = "Unfiled";
 
 export type FacetTab = { key: Facet; label: string; count: number };
 
 /**
- * Build the filter tabs: "All" plus the four fixed facets (matching the prototype), each
- * with its claim count. The four always show so the tabs are stable; unfiled claims appear
- * only under "All".
+ * Build the filter tabs: "All", the four fixed competency facets (matching the prototype, each
+ * always shown so the tabs are stable), then "Unfiled" for claims with no competency — shown only
+ * when at least one such claim exists. The competency counts plus the unfiled count always sum to
+ * the "All" count, so the tabs never imply claims that aren't there (QA F3).
  */
 export function buildFacetTabs(claims: Claim[]): FacetTab[] {
   const counts = new Map<ClaimCategory, number>();
+  let unfiled = 0;
   for (const claim of claims) {
     if (claim.category !== null) {
       counts.set(claim.category, (counts.get(claim.category) ?? 0) + 1);
+    } else {
+      unfiled += 1;
     }
   }
   const tabs: FacetTab[] = [{ key: "all", label: "All", count: claims.length }];
@@ -93,23 +108,33 @@ export function buildFacetTabs(claims: Claim[]): FacetTab[] {
       count: counts.get(category) ?? 0,
     });
   }
+  // Only surface "Unfiled" when there are unfiled claims — a fully-filed profile shows no empty tab.
+  if (unfiled > 0) {
+    tabs.push({ key: UNFILED_FACET, label: UNFILED_LABEL, count: unfiled });
+  }
   return tabs;
 }
 
 /** Validate a raw `?facet=` value into a Facet, defaulting to "all". */
 export function parseFacet(value: string | undefined): Facet {
-  if (value === "all") {
-    return "all";
+  if (value === "all" || value === UNFILED_FACET) {
+    return value;
   }
   return (CLAIM_CATEGORIES as readonly string[]).includes(value ?? "")
     ? (value as ClaimCategory)
     : "all";
 }
 
-/** Claims shown for a facet: "all" shows everything; a category shows only its claims. */
+/**
+ * Claims shown for a facet: "all" shows everything; "unfiled" shows the claims with no competency;
+ * a competency shows only its claims.
+ */
 export function filterClaims(claims: Claim[], facet: Facet): Claim[] {
   if (facet === "all") {
     return claims;
+  }
+  if (facet === UNFILED_FACET) {
+    return claims.filter((claim) => claim.category === null);
   }
   return claims.filter((claim) => claim.category === facet);
 }
