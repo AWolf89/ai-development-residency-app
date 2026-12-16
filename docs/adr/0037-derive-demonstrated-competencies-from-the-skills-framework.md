@@ -66,6 +66,9 @@ captured as the two considered options below.
 
 ## Considered Options
 
+* Option A: keep the four buckets and author a curated skill-to-competency rollup
+* Option B: drop the four buckets and use the framework's own grouping as the facet
+
 ### Option A — Keep the four buckets; author a `skill → competency` rollup
 
 A small, curated, reviewed static map (skill — or its parent job-function/practice — → one of
@@ -113,8 +116,10 @@ no new reasoning.
 
 ## Decision Outcome
 
-Chosen: **derive competencies on read from the claim's grounded framework skill tags, and stop
-relying on the manual `category` field** (the shift common to both options).
+Chosen option: "Option A: keep the four buckets and author a curated skill-to-competency rollup", because it **derives competencies on read from the claim's grounded framework skill tags and stops
+relying on the manual `category` field** (the shift common to both options) while keeping the tidy
+four-tab UI unchanged — the smallest grounded change that makes the facet real, and reversible
+toward Option B later.
 
 For the rollup, **start with Option A** (author a curated `skill → competency` map, keep the
 four-tab UI) as the lowest-UX-risk first step, and treat Option B as a later evolution if the
@@ -150,10 +155,10 @@ signal).
 
 ## Consequences
 
-* **Good:** the facet populates itself from evidence; zero manual picking; grounded; derive-on-
-  read matches existing patterns; honest multi-competency membership; "Unfiled" becomes a real
-  signal; the interview finally contributes to the facet via existing retrieval.
-* **Bad / costs:** Option A needs a curated, maintained rollup (a reference artifact to author
+* **Good, because** the facet populates itself from evidence; zero manual picking; grounded;
+  derive-on-read matches existing patterns; honest multi-competency membership; "Unfiled" becomes a
+  real signal; the interview finally contributes to the facet via existing retrieval.
+* **Bad, because** Option A needs a curated, maintained rollup (a reference artifact to author
   and review); counts no longer partition (the "sum to total" invariant is replaced by "sum ≥
   total", which the UI copy must reflect); the interview path needs the extra tagging/retrieval
   wiring; `category` changes meaning (override, not source of truth) — a data-model role change,
