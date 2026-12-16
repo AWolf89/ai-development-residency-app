@@ -365,7 +365,8 @@ export async function skipFile(
   if (!isProjectRun(row)) {
     throw new OrchestrationError("skipFile is only valid for a project run");
   }
-  const next = reduceProject(rehydrateProject(row), { type: "file_skipped" });
+  const state = rehydrateProject(row, await orderedProjectFileIds(deps, row));
+  const next = reduceProject(state, { type: "file_skipped" });
   await deps.repo.updateRun(row.id, toProjectPatch(next));
   return projectResult(
     row.id,
@@ -432,11 +433,40 @@ function deriveInnerStatus(
 }
 
 /**
+ * The durable WALK ORDER of a project run's files (QA F2, card #64). `coverage` is a jsonb column and
+ * Postgres does NOT preserve JSON key insertion order (it reorders by key length, then bytewise), so
+ * the outer cursor must NOT derive the walk list from `Object.keys(coverage)`: when the persisted focus
+ * lands mid-list, the forward-only `nextPendingFile` cursor skips the pending files ordered before it
+ * and `settleAndAdvance` completes the run with files never walked. The order instead comes from the
+ * SAME source `getProjectRunMeta` uses (the files table, created_at asc — the orchestrator's own
+ * enumeration order), intersected with the ledger keys so a file deleted after the run began is dropped
+ * (it can no longer be walked). A single-file run has no project anchor, so its ledger keys are its
+ * order; a lookup that can't resolve the owned list falls back to the keys (fails safe, not closed).
+ */
+async function orderedProjectFileIds(
+  deps: OrchestrationDeps,
+  row: OrchestrationRunRow
+): Promise<string[]> {
+  const coverage = (row.coverage ?? {}) as CoverageLedger;
+  if (row.project_id === null) return Object.keys(coverage);
+  const ordered = await deps.listProjectFiles({
+    userId: row.user_id,
+    projectId: row.project_id,
+  });
+  if (ordered === null) return Object.keys(coverage);
+  return ordered.filter((id) => id in coverage);
+}
+
+/**
  * Rebuild the OUTER project-run state from the persisted row (the project analogue of `rehydrate`).
  * The focused file lives in `file_id`; the ledger in `coverage`; the focused file's inner FSM in the
- * same `steps`/`cursor`/`failure_step` columns a single-file run uses, with its status derived.
+ * same `steps`/`cursor`/`failure_step` columns a single-file run uses, with its status derived. The
+ * walk order is supplied by the caller (`orderedProjectFileIds`) — NOT read from jsonb keys (QA F2).
  */
-function rehydrateProject(row: OrchestrationRunRow): ProjectRunState {
+function rehydrateProject(
+  row: OrchestrationRunRow,
+  orderedFileIds: readonly string[]
+): ProjectRunState {
   const coverage = (row.coverage ?? {}) as CoverageLedger;
   const inner: OrchestrationState = {
     status: deriveInnerStatus(row.steps, row.cursor, row.failure_step),
@@ -446,7 +476,7 @@ function rehydrateProject(row: OrchestrationRunRow): ProjectRunState {
   };
   return {
     status: row.status,
-    files: Object.keys(coverage),
+    files: [...orderedFileIds],
     coverage,
     cursor: row.file_id,
     inner,
@@ -549,7 +579,7 @@ async function advanceProjectRun(
   deps: OrchestrationDeps,
   row: OrchestrationRunRow
 ): Promise<OrchestrationRunResult> {
-  const state = rehydrateProject(row);
+  const state = rehydrateProject(row, await orderedProjectFileIds(deps, row));
   if (
     state.status !== "running" ||
     state.cursor === null ||
@@ -596,7 +626,7 @@ async function completeProjectStep(
   deps: OrchestrationDeps,
   row: OrchestrationRunRow
 ): Promise<OrchestrationRunResult> {
-  const state = rehydrateProject(row);
+  const state = rehydrateProject(row, await orderedProjectFileIds(deps, row));
   if (state.status !== "awaiting_review") {
     return projectResult(
       row.id,
@@ -620,7 +650,7 @@ async function skipProjectStep(
   deps: OrchestrationDeps,
   row: OrchestrationRunRow
 ): Promise<OrchestrationRunResult> {
-  const state = rehydrateProject(row);
+  const state = rehydrateProject(row, await orderedProjectFileIds(deps, row));
   const next = applyInner(state, { type: "step_skipped" });
   await deps.repo.updateRun(row.id, toProjectPatch(next));
   return projectResult(
@@ -637,7 +667,7 @@ async function resumeProjectRun(
   deps: OrchestrationDeps,
   row: OrchestrationRunRow
 ): Promise<OrchestrationRunResult> {
-  const state = rehydrateProject(row);
+  const state = rehydrateProject(row, await orderedProjectFileIds(deps, row));
   const next = reduceProject(state, { type: "resume" });
   await deps.repo.updateRun(row.id, toProjectPatch(next));
   return projectResult(row.id, next, null, null);
@@ -648,7 +678,7 @@ async function getProjectRun(
   deps: OrchestrationDeps,
   row: OrchestrationRunRow
 ): Promise<OrchestrationRunResult> {
-  const state = rehydrateProject(row);
+  const state = rehydrateProject(row, await orderedProjectFileIds(deps, row));
   return projectResult(
     row.id,
     state,
