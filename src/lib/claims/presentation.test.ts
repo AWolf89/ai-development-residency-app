@@ -8,6 +8,7 @@ import {
   parseFacet,
   filterClaims,
   usageLine,
+  type CompetenciesByClaim,
 } from "./presentation";
 import type { Claim } from "./types";
 
@@ -95,13 +96,20 @@ describe("summarize / summaryLine", () => {
 });
 
 describe("buildFacetTabs", () => {
-  it("shows All, the four facets, then Unfiled when claims lack a competency", () => {
-    const tabs = buildFacetTabs([
-      claim({ category: "delivery" }),
-      claim({ category: "delivery" }),
-      claim({ category: "leadership" }),
-      claim({ category: null }), // unfiled → its own bucket (QA F3)
-    ]);
+  it("shows All, the four facets, then Unfiled; a claim counts toward every derived competency", () => {
+    const claims = [
+      claim({ id: "a" }),
+      claim({ id: "b" }),
+      claim({ id: "c" }),
+      claim({ id: "d" }), // no derived competency → Unfiled
+    ];
+    const competenciesByClaim: CompetenciesByClaim = {
+      a: ["leadership", "delivery"], // multi-valued: counts toward both (ADR-0037)
+      b: ["delivery"],
+      c: ["leadership"],
+      d: [],
+    };
+    const tabs = buildFacetTabs(claims, competenciesByClaim);
     expect(tabs.map((t) => t.key)).toEqual([
       "all",
       "leadership",
@@ -112,39 +120,31 @@ describe("buildFacetTabs", () => {
     ]);
     const byKey = Object.fromEntries(tabs.map((t) => [t.key, t.count]));
     expect(byKey.all).toBe(4);
-    expect(byKey.delivery).toBe(2);
-    expect(byKey.leadership).toBe(1);
+    expect(byKey.leadership).toBe(2); // a + c
+    expect(byKey.delivery).toBe(2); // a + b
     expect(byKey.technical).toBe(0);
-    expect(byKey.unfiled).toBe(1);
+    expect(byKey.unfiled).toBe(1); // d
   });
 
-  it("competency counts plus unfiled always sum to the All count (QA F3)", () => {
-    const claims = [
-      claim({ category: "leadership" }),
-      claim({ category: "technical" }),
-      claim({ category: null }),
-      claim({ category: null }),
-      claim({ category: null }),
-    ];
-    const tabs = buildFacetTabs(claims);
+  it("counts do NOT partition the total — multi-membership means sum ≥ total (ADR-0037)", () => {
+    const claims = [claim({ id: "a" }), claim({ id: "b" })];
+    const tabs = buildFacetTabs(claims, {
+      a: ["leadership", "delivery", "technical"],
+      b: ["stakeholders"],
+    });
     const byKey = Object.fromEntries(tabs.map((t) => [t.key, t.count]));
     const summed =
-      byKey.leadership +
-      byKey.delivery +
-      byKey.stakeholders +
-      byKey.technical +
-      byKey.unfiled;
-    expect(summed).toBe(byKey.all);
-    expect(byKey.all).toBe(5);
-    expect(byKey.unfiled).toBe(3);
+      byKey.leadership + byKey.delivery + byKey.stakeholders + byKey.technical;
+    expect(byKey.all).toBe(2);
+    expect(summed).toBe(4); // strictly greater than the 2 total — the honest picture
+    expect(tabs.map((t) => t.key)).not.toContain("unfiled");
   });
 
-  it("models the reported regression: all 19 claims unfiled still add up", () => {
-    const claims = Array.from({ length: 19 }, () => claim({ category: null }));
+  it("puts claims whose evidence rolls up to no competency under Unfiled (no skill tags yet)", () => {
+    const claims = Array.from({ length: 19 }, (_, i) => claim({ id: `c${i}` }));
     const byKey = Object.fromEntries(
-      buildFacetTabs(claims).map((t) => [t.key, t.count])
+      buildFacetTabs(claims, {}).map((t) => [t.key, t.count])
     );
-    // Before the fix: four facets at 0, All at 19, nothing summing. Now Unfiled holds the 19.
     expect(byKey.all).toBe(19);
     expect(byKey.unfiled).toBe(19);
     expect(
@@ -152,14 +152,13 @@ describe("buildFacetTabs", () => {
     ).toBe(0);
   });
 
-  it("hides the Unfiled tab when every claim is filed", () => {
-    const tabs = buildFacetTabs([
-      claim({ category: "delivery" }),
-      claim({ category: "leadership" }),
-    ]);
+  it("hides the Unfiled tab when every claim has a derived competency", () => {
+    const claims = [claim({ id: "a" }), claim({ id: "b" })];
+    const tabs = buildFacetTabs(claims, {
+      a: ["delivery"],
+      b: ["leadership"],
+    });
     expect(tabs.map((t) => t.key)).not.toContain("unfiled");
-    const byKey = Object.fromEntries(tabs.map((t) => [t.key, t.count]));
-    expect(byKey.delivery + byKey.leadership).toBe(byKey.all);
   });
 });
 
@@ -176,23 +175,29 @@ describe("parseFacet", () => {
 });
 
 describe("filterClaims", () => {
-  const claims = [
-    claim({ id: "a", category: "delivery" }),
-    claim({ id: "b", category: "leadership" }),
-    claim({ id: "c", category: null }),
-  ];
+  const claims = [claim({ id: "a" }), claim({ id: "b" }), claim({ id: "c" })];
+  const competenciesByClaim: CompetenciesByClaim = {
+    a: ["delivery", "technical"], // appears under both facets (multi-valued)
+    b: ["leadership"],
+    c: [], // no derived competency → Unfiled
+  };
   it("returns everything for all", () => {
-    expect(filterClaims(claims, "all").map((c) => c.id)).toEqual([
-      "a",
-      "b",
-      "c",
-    ]);
+    expect(
+      filterClaims(claims, "all", competenciesByClaim).map((c) => c.id)
+    ).toEqual(["a", "b", "c"]);
   });
-  it("returns only a facet's claims for a category", () => {
-    expect(filterClaims(claims, "delivery").map((c) => c.id)).toEqual(["a"]);
+  it("returns every claim that demonstrates a competency (a claim can match several)", () => {
+    expect(
+      filterClaims(claims, "delivery", competenciesByClaim).map((c) => c.id)
+    ).toEqual(["a"]);
+    expect(
+      filterClaims(claims, "technical", competenciesByClaim).map((c) => c.id)
+    ).toEqual(["a"]); // same claim shows under a second facet
   });
-  it("returns the no-competency claims for unfiled (QA F3)", () => {
-    expect(filterClaims(claims, "unfiled").map((c) => c.id)).toEqual(["c"]);
+  it("returns the no-competency claims for unfiled", () => {
+    expect(
+      filterClaims(claims, "unfiled", competenciesByClaim).map((c) => c.id)
+    ).toEqual(["c"]);
   });
 });
 

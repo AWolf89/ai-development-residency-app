@@ -20,6 +20,7 @@ import {
   parseSkill,
 } from "@/lib/demonstrated-skills/derive";
 import { skillsForClaim } from "@/lib/demonstrated-skills/claim-skills";
+import { buildCompetenciesByClaim } from "@/lib/competencies/derive";
 import { getSavedDifferentiators } from "@/lib/differentiators/queries";
 import {
   getTargetRoles,
@@ -105,6 +106,10 @@ export default async function DashboardPage({
   const skillsByClaim = Object.fromEntries(
     shownClaims.map((claim) => [claim.id, skillsForClaim(claim, tagsByFile)])
   );
+  // The competencies each shown claim demonstrates (ADR-0037): derived here from the same grounded
+  // skill tags via the curated rollup, so the facet tabs populate from evidence (no manual filing)
+  // and the client component stays a Humble Object. Multi-valued — a claim can span several facets.
+  const competenciesByClaim = buildCompetenciesByClaim(shownClaims, tagsByFile);
 
   // Differentiators (build order 48): the user's accepted, evidence-cited strengths + their
   // standing rejection list (so rejected ones are never re-suggested). Generation and curation
@@ -213,8 +218,9 @@ export default async function DashboardPage({
                   Your claims
                 </Typography>
                 <Typography variant="body2" color="text.secondary">
-                  Filter by competency. Each claim links to the records behind
-                  it.
+                  Filter by competency, attributed from the skills your evidence
+                  demonstrates. A claim can span several, so the facet counts
+                  overlap. Each claim links to the records behind it.
                 </Typography>
               </Box>
               {claims.length === 0 ? (
@@ -228,6 +234,7 @@ export default async function DashboardPage({
                   claims={shownClaims}
                   activeSkill={activeSkill}
                   skillsByClaim={skillsByClaim}
+                  competenciesByClaim={competenciesByClaim}
                 />
               )}
             </Stack>
