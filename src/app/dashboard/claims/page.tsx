@@ -8,6 +8,8 @@ import Typography from "@mui/material/Typography";
 import { createClient } from "@/lib/supabase/server";
 import { getClaims } from "@/lib/claims/queries";
 import { summarize, summaryLine } from "@/lib/claims/presentation";
+import { getFileTagsByFile } from "@/lib/file-analysis/queries";
+import { buildCompetenciesByClaim } from "@/lib/competencies/derive";
 import PageHeading from "@/components/PageHeading";
 import EvidenceLibraryTabs from "@/components/EvidenceLibraryTabs";
 import ClaimsBrowser from "../ClaimsBrowser";
@@ -41,6 +43,11 @@ export default async function ReviewClaimsPage() {
   const claims = await getClaims(supabase, user.id);
   const summary = summarize(claims);
 
+  // Competencies for the facet tabs (ADR-0037): derived on read from each claim's grounded
+  // framework skill tags via the curated rollup — no manual filing, multi-valued membership.
+  const tagsByFile = await getFileTagsByFile(supabase);
+  const competenciesByClaim = buildCompetenciesByClaim(claims, tagsByFile);
+
   return (
     <Box sx={PAGE_SX}>
       <Stack spacing={4}>
@@ -62,7 +69,10 @@ export default async function ReviewClaimsPage() {
             a claim, tagged by how well it is backed.
           </Typography>
         ) : (
-          <ClaimsBrowser claims={claims} />
+          <ClaimsBrowser
+            claims={claims}
+            competenciesByClaim={competenciesByClaim}
+          />
         )}
       </Stack>
     </Box>

@@ -18,6 +18,7 @@ import {
   buildFacetTabs,
   filterClaims,
   statusDisplay,
+  type CompetenciesByClaim,
   type Facet,
 } from "@/lib/claims/presentation";
 import { buildClaimsPreview } from "@/lib/claims/preview";
@@ -140,11 +141,18 @@ export default function ClaimsBrowser({
   claims,
   activeSkill = null,
   skillsByClaim = {},
+  competenciesByClaim = {},
 }: {
   claims: Claim[];
   activeSkill?: string | null;
   /** The skills each claim proves, keyed by `claim.id` (build order 53). Derived server-side. */
   skillsByClaim?: Record<string, string[]>;
+  /**
+   * The competencies each claim demonstrates, keyed by `claim.id` (ADR-0037). Derived server-side
+   * from the claim's grounded skill tags; drives the facet tabs and filtering. A claim absent from
+   * this map (or with `[]`) has no derived competency and falls under "Unfiled".
+   */
+  competenciesByClaim?: CompetenciesByClaim;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -153,8 +161,14 @@ export default function ClaimsBrowser({
   const [facet, setFacet] = useState<Facet>("all");
   const [expanded, setExpanded] = useState(false);
 
-  const tabs = useMemo(() => buildFacetTabs(claims), [claims]);
-  const visible = useMemo(() => filterClaims(claims, facet), [claims, facet]);
+  const tabs = useMemo(
+    () => buildFacetTabs(claims, competenciesByClaim),
+    [claims, competenciesByClaim]
+  );
+  const visible = useMemo(
+    () => filterClaims(claims, facet, competenciesByClaim),
+    [claims, facet, competenciesByClaim]
+  );
   const preview = useMemo(() => buildClaimsPreview(visible), [visible]);
   const shown = expanded ? visible : preview.shown;
 

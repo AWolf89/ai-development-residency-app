@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-15
 decision-makers: Amanda Wolf
 ---
@@ -124,6 +124,29 @@ is reversible toward B.
 
 This supersedes the role of `category` set by migration `20261117140000`; the "Unfiled" bucket
 from card #65 (PR #123) stays, re-interpreted as "no skill tags yet."
+
+### Implementation (card 53.1)
+
+Option A landed as a pure, grounded derivation — **no new migration** (the rollup is static
+reference data, not a table):
+
+* `src/lib/competencies/rollup.ts` — the reviewed, complete `skill → competency` map (all 115
+  framework skills, keyed by normalized display name). A unit test asserts the map covers every
+  published skill and holds no stale entries, so a new framework skill cannot silently fall to
+  "Unfiled."
+* `src/lib/competencies/derive.ts` — `competenciesForClaim(claim, tagsByFile)` reuses
+  `skillsForClaim` (ADR-0020), rolls each grounded skill up via the map, and unions the stored
+  `category` as a user override on top of the derived set.
+* `src/lib/claims/presentation.ts` — `buildFacetTabs` / `filterClaims` now read the derived
+  `competenciesByClaim` (multi-valued; counts no longer partition), and both consumers
+  (`/dashboard`, `/dashboard/claims` via `ClaimsBrowser`) derive it server-side.
+
+**Deferred to a stacked follow-up:** the interview-tagging wiring (running an accepted
+`self_reported` interview record's text through the existing framework-tagging / closed-RAG
+retrieval so interview answers attribute competencies). It touches the interview save path and
+retrieval and is independent of the rollup above, so it ships separately — until then,
+interview-only records with no tagged file surface under "Unfiled" (the honest investigate
+signal).
 
 ## Consequences
 
