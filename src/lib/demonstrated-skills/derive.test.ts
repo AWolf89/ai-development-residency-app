@@ -88,6 +88,16 @@ describe("deriveDemonstratedSkills", () => {
       { name: "Facilitation", backingClaimCount: 1 },
     ]);
   });
+
+  it("counts a fileless interview record's own tags, keyed by its record id (AC6)", () => {
+    // No source file; the record's skills are keyed in the map by its id (= claim.id).
+    const tags: TagsByFile = {
+      "rec-1": [{ name: "Vision Formation", entityType: "skills" }],
+    };
+    expect(deriveDemonstratedSkills([claim("rec-1", [])], tags)).toEqual([
+      { name: "Vision Formation", backingClaimCount: 1 },
+    ]);
+  });
 });
 
 describe("claimsForSkill", () => {

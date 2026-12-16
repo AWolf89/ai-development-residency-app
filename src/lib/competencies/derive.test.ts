@@ -80,6 +80,29 @@ describe("competenciesForClaim", () => {
     expect(competenciesForClaim(c, { f1: [] })).toEqual([]);
   });
 
+  it("derives competencies from an interview record's own tags, keyed by its backing record id (AC6)", () => {
+    // A self-reported interview record has no source file; its answer text is tagged against the
+    // framework on accept and keyed in the map by the record id (= claim.id), so it must populate
+    // its facets instead of only "Unfiled".
+    const c = claim({ id: "rec-1", sourceFileIds: [] });
+    const tags: TagsByFile = {
+      "rec-1": [skillTag("Vision Formation"), skillTag("Prototyping")],
+    };
+    expect(competenciesForClaim(c, tags)).toEqual(["leadership", "technical"]);
+  });
+
+  it("unions an interview record's own tags with its source-file tags", () => {
+    const c = claim({ id: "rec-2", sourceFileIds: ["f1"] });
+    const tags: TagsByFile = {
+      f1: [skillTag("Prototyping")], // technical, from a file
+      "rec-2": [skillTag("Stakeholder Management")], // stakeholders, from the record itself
+    };
+    expect(competenciesForClaim(c, tags)).toEqual([
+      "stakeholders",
+      "technical",
+    ]);
+  });
+
   it("unions the stored category as a user override on top of the derived set (AC7)", () => {
     // Evidence rolls up to technical; the user also filed it under leadership.
     const c = claim({ sourceFileIds: ["f1"], category: "leadership" });

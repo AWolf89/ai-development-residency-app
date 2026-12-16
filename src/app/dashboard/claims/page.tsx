@@ -8,7 +8,7 @@ import Typography from "@mui/material/Typography";
 import { createClient } from "@/lib/supabase/server";
 import { getClaims } from "@/lib/claims/queries";
 import { summarize, summaryLine } from "@/lib/claims/presentation";
-import { getFileTagsByFile } from "@/lib/file-analysis/queries";
+import { getTagsBySource } from "@/lib/decision-records/record-reference-tags";
 import { buildCompetenciesByClaim } from "@/lib/competencies/derive";
 import PageHeading from "@/components/PageHeading";
 import EvidenceLibraryTabs from "@/components/EvidenceLibraryTabs";
@@ -45,7 +45,9 @@ export default async function ReviewClaimsPage() {
 
   // Competencies for the facet tabs (ADR-0037): derived on read from each claim's grounded
   // framework skill tags via the curated rollup — no manual filing, multi-valued membership.
-  const tagsByFile = await getFileTagsByFile(supabase);
+  // `getTagsBySource` merges file tags with interview-record tags (ADR-0037, AC6) so a
+  // self-reported record populates its facets from its own tagged answer text, not only "Unfiled".
+  const tagsByFile = await getTagsBySource(supabase);
   const competenciesByClaim = buildCompetenciesByClaim(claims, tagsByFile);
 
   return (

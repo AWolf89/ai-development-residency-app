@@ -146,12 +146,21 @@ reference data, not a table):
   `competenciesByClaim` (multi-valued; counts no longer partition), and both consumers
   (`/dashboard`, `/dashboard/claims` via `ClaimsBrowser`) derive it server-side.
 
-**Deferred to a stacked follow-up:** the interview-tagging wiring (running an accepted
-`self_reported` interview record's text through the existing framework-tagging / closed-RAG
-retrieval so interview answers attribute competencies). It touches the interview save path and
-retrieval and is independent of the rollup above, so it ships separately — until then,
-interview-only records with no tagged file surface under "Unfiled" (the honest investigate
-signal).
+### Interview-tagging wiring (card 53.1, AC6) — implemented in the stacked follow-up
+
+Shipped separately (it touches the interview save path and retrieval, and is independent of the
+rollup above). On the interview's **accept** path, `saveRecord` runs the accepted record's
+assembled text through the **same closed-RAG retrieval** the file analysis uses
+(`retrieveCandidates`, ADR-0010/0020) — **no model call, no new reasoning** — keeps the matched
+framework **skills** (`selectSkillTags`, pure), and writes them to a new, tiny
+`record_reference_tags` table (the record-side mirror of `file_reference_tags`, keyed by the
+backing `decision_record` id). `skillsForClaim` / `competenciesForClaim` already read a claim's
+skills by its source ids; they now also read the backing **record id**, and a page merges the two
+tag maps via `getTagsBySource`. So an accepted interview answer populates its competency facets
+(and Top Demonstrated Skills) from its own grounded tags instead of only "Unfiled". The tagging is
+best-effort (a failure never fails the save) and runs only in the `saving` state, so the HITL gate
+(ADR-0013) is unchanged. A record with no retrieval match still surfaces under "Unfiled" — the
+honest investigate signal.
 
 ## Consequences
 

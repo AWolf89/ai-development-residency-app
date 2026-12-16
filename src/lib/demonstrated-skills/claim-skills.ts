@@ -18,16 +18,19 @@ function normalize(name: string): string {
 }
 
 /**
- * The distinct skills a single claim demonstrates — the "skills" tags on its supporting files, as a
- * list of display names (first-seen display name wins per skill), sorted alphabetically for a stable
- * chip order. Empty when the claim has no skill-tagged source files (AC3: that card shows no chips).
- * Identical predicate to `deriveDemonstratedSkills`/`claimsForSkill`, so a chip shown here always
- * filters to a non-empty list that includes this claim.
+ * The distinct skills a single claim demonstrates — the "skills" tags on its supporting sources, as
+ * a list of display names (first-seen display name wins per skill), sorted alphabetically for a
+ * stable chip order. A claim's sources are its supporting files AND its own backing record
+ * (`claim.id`): an interview / self-reported record has no file but its answer text is tagged
+ * against the framework on accept (ADR-0037, AC6), keyed in `tagsByFile` by the record id. Empty
+ * when the claim has no skill-tagged sources (AC3: that card shows no chips). Identical predicate to
+ * `deriveDemonstratedSkills`/`claimsForSkill`, so a chip shown here always filters to a non-empty
+ * list that includes this claim.
  */
 export function skillsForClaim(claim: Claim, tagsByFile: TagsByFile): string[] {
   const byKey = new Map<string, string>();
-  for (const fileId of claim.sourceFileIds) {
-    for (const tag of tagsByFile[fileId] ?? []) {
+  for (const sourceId of [...claim.sourceFileIds, claim.id]) {
+    for (const tag of tagsByFile[sourceId] ?? []) {
       if (tag.entityType !== SKILL_ENTITY_TYPE) {
         continue;
       }

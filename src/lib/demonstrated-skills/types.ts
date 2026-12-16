@@ -17,7 +17,12 @@ export const TOP_SKILLS_LIMIT = 8;
  */
 export type SkillFileTag = { name: string; entityType: string };
 
-/** A user's saved file tags, grouped by file id (as `getFileTagsByFile` returns them). */
+/**
+ * A user's saved reference tags grouped by the id of the source that carries them. Usually a file
+ * id (as `getFileTagsByFile` returns them), but an interview / self-reported record's own tags are
+ * keyed by its backing decision_record id (ADR-0037, AC6) and merged into the same map — the two
+ * id spaces are disjoint uuids, and `skillsForClaim` reads a claim's files *and* its record id.
+ */
 export type TagsByFile = Record<string, SkillFileTag[]>;
 
 /** A skill the user's evidence demonstrates, with how many of their claims back it. */
