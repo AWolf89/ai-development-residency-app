@@ -117,9 +117,9 @@ function EvidenceNotSkillNote() {
       <CardContent>
         <Typography variant="body2" sx={{ color: brand.tag.orange.fg }}>
           <strong>Missing evidence isn&apos;t proof of a missing skill.</strong>{" "}
-          An <em>Unverified</em> requirement just means nothing in your evidence
-          covers it yet — investigate what you&apos;ve actually done before
-          treating it as a gap. We never read these as a hiring verdict.
+          A requirement marked <em>Unverified</em> just means nothing in your
+          evidence covers it yet — investigate what you&apos;ve actually done
+          before treating it as a gap. We never read these as a hiring verdict.
         </Typography>
       </CardContent>
     </Card>
