@@ -21,6 +21,7 @@ import {
 } from "@/lib/llm/prompts/learning-moment-detect";
 import { saveDecisionRecord } from "@/lib/decision-records/save";
 import { indexDecisionRecordEvidence } from "@/lib/decision-records/index-evidence";
+import { tagRecordWithFrameworkSkills } from "@/lib/decision-records/record-reference-tags";
 import { createSupabaseDecisionRecordRepository } from "@/lib/decision-records/repository";
 import { saveLearningMoment } from "@/lib/learning-moments/save";
 import { createSupabaseLearningMomentRepository } from "@/lib/learning-moments/repository";
@@ -1022,22 +1023,40 @@ export async function defaultDeps(userId: string): Promise<InterviewDeps> {
         },
       });
       if (!result.ok) throw new InterviewError(result.error);
+      const fields = {
+        title: draft.title,
+        situation: draft.situation,
+        cue: draft.cue ?? undefined,
+        decision: draft.decision,
+        why: draft.why ?? undefined,
+        outcome: draft.outcome,
+      };
       // Index the accepted record as searchable evidence (Gap Check). Best-effort: the
       // record is saved, so an indexing failure must not fail the interview's save step.
       try {
         await indexDecisionRecordEvidence({
           recordId: result.recordId,
-          fields: {
-            title: draft.title,
-            situation: draft.situation,
-            cue: draft.cue ?? undefined,
-            decision: draft.decision,
-            why: draft.why ?? undefined,
-            outcome: draft.outcome,
-          },
+          fields,
         });
       } catch (err) {
         console.error("evidence indexing failed for interview record", err);
+      }
+      // Attribute competencies (ADR-0037, AC6): tag this self-reported record's text against the
+      // framework via the SAME closed-RAG retrieval the file analysis uses (no model call), so the
+      // matched skills roll up to its competency facets instead of leaving it under "Unfiled".
+      // Best-effort for the same reason as indexing, and on the accept path only — the FSM makes
+      // `saving` reachable only from `awaiting_confirmation` on accept, so HITL is unchanged.
+      try {
+        await tagRecordWithFrameworkSkills(supabase, {
+          recordId: result.recordId,
+          userId: uid,
+          fields,
+        });
+      } catch (err) {
+        console.error(
+          "framework skill tagging failed for interview record",
+          err
+        );
       }
       return { recordId: result.recordId };
     },

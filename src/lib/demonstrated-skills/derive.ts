@@ -25,16 +25,18 @@ function normalize(name: string): string {
 }
 
 /**
- * The distinct skills a single claim demonstrates: the "skills" tags on its supporting files,
- * as a `normalizedKey → displayName` map (first-seen display name wins).
+ * The distinct skills a single claim demonstrates: the "skills" tags on its supporting sources,
+ * as a `normalizedKey → displayName` map (first-seen display name wins). A claim's sources are its
+ * supporting files AND its own backing record (`claim.id`) — an interview record has no file but
+ * its text is tagged against the framework on accept (ADR-0037, AC6), keyed by the record id.
  */
 function skillsForClaim(
   claim: Claim,
   tagsByFile: TagsByFile
 ): Map<string, string> {
   const out = new Map<string, string>();
-  for (const fileId of claim.sourceFileIds) {
-    for (const tag of tagsByFile[fileId] ?? []) {
+  for (const sourceId of [...claim.sourceFileIds, claim.id]) {
+    for (const tag of tagsByFile[sourceId] ?? []) {
       if (tag.entityType !== SKILL_ENTITY_TYPE) {
         continue;
       }

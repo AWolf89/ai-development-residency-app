@@ -138,6 +138,10 @@ export default defineConfig({
         "src/lib/demonstrated-skills/derive.ts",
         "src/lib/demonstrated-skills/skill-filter-url.ts",
         "src/lib/demonstrated-skills/claim-skills.ts",
+        // Interview-record competency attribution — pure skill selection + row mapping (ADR-0037,
+        // AC6). The server-only boundary (decision-records/record-reference-tags.ts) runs the real
+        // retrieval + Supabase writes and is a logic-free Humble Object, like the other boundaries.
+        "src/lib/interview/skill-tagging.ts",
         // Differentiators — pure core + prompt only (the server-only generate.ts/actions.ts and
         // the RLS-scoped read in queries.ts are logic-free Humble Objects, like the others).
         "src/lib/differentiators/types.ts",

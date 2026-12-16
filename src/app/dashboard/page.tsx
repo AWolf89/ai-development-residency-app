@@ -13,7 +13,7 @@ import { buildHealth } from "@/lib/evidence-health/build";
 import { collectSignals } from "@/lib/investigations/signals";
 import { buildQueue } from "@/lib/investigations/build";
 import { getSavedSummary } from "@/lib/career-summary/queries";
-import { getFileTagsByFile } from "@/lib/file-analysis/queries";
+import { getTagsBySource } from "@/lib/decision-records/record-reference-tags";
 import {
   deriveDemonstratedSkills,
   claimsForSkill,
@@ -92,10 +92,12 @@ export default async function DashboardPage({
   const { summary: savedSummary } = await getSavedSummary(supabase, user.id);
 
   // Top demonstrated skills (build order 47): a derive-on-read projection over the framework
-  // "skills" tags on each claim's supporting files (ADR-0020). No skills table, no stored state.
+  // "skills" tags on each claim's supporting sources (ADR-0020). No skills table, no stored state.
+  // Sources are a claim's files AND its own backing record — an interview record's answer text is
+  // tagged against the framework on accept (ADR-0037, AC6), so `getTagsBySource` merges the two.
   // The ?skill= filter is validated against the derived skills, then the claims list is narrowed
   // server-side so the skill and competency filters combine (AC4). Nothing is written here.
-  const tagsByFile = await getFileTagsByFile(supabase);
+  const tagsByFile = await getTagsBySource(supabase);
   const skills = deriveDemonstratedSkills(claims, tagsByFile);
   const activeSkill = parseSkill((await searchParams).skill, skills);
   const shownClaims = activeSkill
