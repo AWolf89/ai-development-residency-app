@@ -80,7 +80,11 @@ export default function LinkFilesDialog({
       <Button
         variant="text"
         onClick={() => setOpen(true)}
-        sx={{ color: brand.accentText, fontWeight: 600, alignSelf: "flex-start" }}
+        sx={{
+          color: brand.accentText,
+          fontWeight: 600,
+          alignSelf: "flex-start",
+        }}
       >
         + Link existing files
       </Button>
