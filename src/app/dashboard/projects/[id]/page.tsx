@@ -20,9 +20,12 @@ import {
 import StatusChip from "@/components/StatusChip";
 import PageHeading from "@/components/PageHeading";
 import { brand } from "@/theme-tokens";
+import { linkableFiles } from "@/lib/files/link-picker";
 import ProjectActions from "./ProjectActions";
 import BuildEvidenceAction from "./BuildEvidenceAction";
 import EvidenceUploader from "./EvidenceUploader";
+import LinkFilesDialog from "./LinkFilesDialog";
+import UnlinkFileButton from "./UnlinkFileButton";
 import AddDecisionDialogButton from "./AddDecisionDialogButton";
 import AddLearningMomentDialogButton from "./AddLearningMomentDialogButton";
 import { ProjectHealthBar, ProjectHealthLegend } from "../ProjectHealthBar";
@@ -154,6 +157,13 @@ export default async function ProjectHubPage({
     id: f.id,
     file_name: f.file_name,
   }));
+  // Files the owner can link to THIS project (card 34): everything not already
+  // here. `momentFiles` is the full `getFiles` set (FileRow with project_id); the
+  // pure selector runs server-side so the dialog receives plain, ready data.
+  const projectNamesById = Object.fromEntries(
+    projectRows.map((p) => [p.id, p.name])
+  );
+  const linkableFileOptions = linkableFiles(momentFiles, id, projectNamesById);
   const roleOptions = roleRows.map((r) => ({
     id: r.id,
     title: r.title,
@@ -321,6 +331,10 @@ export default async function ProjectHubPage({
           >
             <Stack spacing={2}>
               <EvidenceUploader userId={user.id} projectId={project.id} />
+              <LinkFilesDialog
+                projectId={project.id}
+                linkable={linkableFileOptions}
+              />
               {hub.files.length > 0 ? (
                 <Stack
                   component="ul"
@@ -341,17 +355,26 @@ export default async function ProjectHubPage({
                         "&:last-of-type": { borderBottom: "none" },
                       }}
                     >
-                      <Typography variant="body2">{f.name}</Typography>
-                      <Link
-                        href={`/dashboard/files/${f.id}`}
-                        sx={{
-                          color: brand.accentText,
-                          fontWeight: 600,
-                          flexShrink: 0,
-                        }}
+                      <Typography variant="body2" sx={{ minWidth: 0 }}>
+                        {f.name}
+                      </Typography>
+                      <Stack
+                        direction="row"
+                        spacing={1.5}
+                        sx={{ alignItems: "center", flexShrink: 0 }}
                       >
-                        Open →
-                      </Link>
+                        <UnlinkFileButton
+                          projectId={project.id}
+                          fileId={f.id}
+                          fileName={f.name}
+                        />
+                        <Link
+                          href={`/dashboard/files/${f.id}`}
+                          sx={{ color: brand.accentText, fontWeight: 600 }}
+                        >
+                          Open →
+                        </Link>
+                      </Stack>
                     </Stack>
                   ))}
                 </Stack>
