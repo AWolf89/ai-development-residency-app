@@ -1,6 +1,7 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { indexEvidenceForCurrentUser } from "@/lib/rag/evidence-index";
+import { updateBriefForAnalyzedFile } from "@/lib/brief/repository";
 import { toTagRow, buildIndexedText } from "./analyze";
 import type { ProposedTag } from "./types";
 
@@ -80,4 +81,23 @@ export async function saveFileAnalysis(params: {
     .from("files")
     .update({ analysis_status: "reviewed" })
     .eq("id", params.fileId);
+
+  // card 37.3 (ADR-0039): maintain the persisted project brief as a consequence of finalising this
+  // file's analysis — the bounded trigger point. It reuses the cached file_text already read above
+  // (no re-resolve, no vision re-run); the brief does its own single bounded extraction call and
+  // appends one grounded entry. This runs once per finalised analysis (a single accept, or a
+  // batch auto-tag), which is the throttle: it does NOT fire on every proposal pass or raw upload.
+  // Best-effort and isolated: a brief failure must never break the analysis save, and the brief
+  // creates no claims/records so it needs no HITL gate (ADR-0039 §4).
+  const briefText = (ft?.content as string | null | undefined) ?? "";
+  if (briefText.trim().length > 0) {
+    try {
+      await updateBriefForAnalyzedFile(params.fileId, briefText);
+    } catch (err) {
+      console.error(
+        "project brief update after analysis failed (non-fatal)",
+        err
+      );
+    }
+  }
 }

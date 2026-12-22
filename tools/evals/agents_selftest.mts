@@ -15,7 +15,11 @@ const TEST_RUNNER: Record<number, string> = {
   2: "file-analysis", 5: "file-analysis", 9: "file-analysis",
   6: "interview", 10: "gap", 11: "interview",
 };
-const PENDING = new Set([7]);
+// Offline-only golden-set cases with no live-model runner wired (covered_by_offline in cases.jsonl):
+//   7  — pending runner.
+//   12 — propose provenance bounding (GF7); covered by proposal validate/mock tests.
+//   13 — project brief (ADR-0039); covered by src/lib/brief/evals.test.ts, live eval deferred (Phase-0).
+const PENDING = new Set([7, 12, 13]);
 
 const cases = readFileSync(path.resolve("evals/agents/cases.jsonl"), "utf8")
   .split("\n")

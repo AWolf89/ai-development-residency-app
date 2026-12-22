@@ -15,6 +15,7 @@ import {
   detachRecordFromFile,
 } from "./hub";
 import { createSupabaseFileHubRepository } from "./hub-repository";
+import { removeFileFromBrief } from "@/lib/brief/repository";
 
 /** Result shape returned to the client after an upload or delete. */
 export type FileActionState = {
@@ -102,6 +103,24 @@ export async function deleteFileAction(
   }
 
   const repo = createSupabaseFileRepository(supabase);
+
+  // card 37.4 (ADR-0039): tombstone this file's project-brief entries BEFORE the row is deleted,
+  // while `source_file_id` still identifies them (the FK is ON DELETE SET NULL, so after the delete
+  // they could no longer be scoped). This supersedes them (append-only — kept, not destroyed) and
+  // regenerates the summary so the deleted file's facts leave the readable brief. Best-effort: a
+  // brief hiccup must never block the delete.
+  const { data: fileRow } = await supabase
+    .from("files")
+    .select("project_id")
+    .eq("id", fileId)
+    .maybeSingle();
+  const projectId = (fileRow?.project_id as string | null) ?? null;
+  try {
+    await removeFileFromBrief(fileId, projectId);
+  } catch (err) {
+    console.error("brief tombstone on file delete failed (non-fatal)", err);
+  }
+
   try {
     await repo.deleteFile({ id: fileId });
   } catch {
@@ -195,6 +214,14 @@ export async function unlinkFileFromProjectAction(
     await setFileProject(repo, { fileId, projectId: null });
   } catch {
     return { error: "Could not unlink that file. Please try again." };
+  }
+  // card 37.4 (ADR-0039): the file no longer belongs to this project, so drop its contribution from
+  // the project's brief (tombstone + regenerate). Best-effort — unlinking must not fail on a brief
+  // hiccup, and the freshness fingerprint is the backstop if this is skipped.
+  try {
+    await removeFileFromBrief(fileId, projectId);
+  } catch (err) {
+    console.error("brief tombstone on unlink failed (non-fatal)", err);
   }
   revalidatePath(`/dashboard/projects/${projectId}`);
   return { notice: "Unlinked." };
