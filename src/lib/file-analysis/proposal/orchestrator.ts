@@ -7,6 +7,8 @@ import { saveProject } from "@/lib/projects/save";
 import { createSupabaseProjectRepository } from "@/lib/projects/repository";
 import { getProjects, getProjectHub } from "@/lib/projects/queries";
 import { resolveProjectContext } from "./project-context";
+import { resolveBriefOrFallbackContext } from "@/lib/brief/context";
+import { readFreshBriefSummary } from "@/lib/brief/repository";
 import { saveDecisionRecord } from "@/lib/decision-records/save";
 import { createSupabaseDecisionRecordRepository } from "@/lib/decision-records/repository";
 import { indexDecisionRecordEvidence } from "@/lib/decision-records/index-evidence";
@@ -40,24 +42,33 @@ async function currentUserId(
 }
 
 /**
- * Best-effort read of a file's project context for the proposal prompt (card 36, ADR-0038).
- * The thin Supabase loader (find the file's project, read its hub); all resilience and
- * shaping lives in the DI-tested `resolveProjectContext`, so any failure here degrades to a
- * file-alone proposal (AC5).
+ * Best-effort read of a file's project context for the proposal prompt (card 36/ADR-0038, extended
+ * by card 37.5/ADR-0039). It now PREFERS the persisted project brief — the richer, always-ready
+ * whole-project picture — and falls back to the card-36 derive-on-read hub snapshot when no brief
+ * exists yet (a project that predates the brief, or one whose brief has not built). All resilience
+ * lives in the DI-tested `resolveBriefOrFallbackContext` / `resolveProjectContext`, so any failure
+ * degrades to a file-alone proposal (AC5). The brief is advisory context only — it is NEVER a
+ * citation source, and `groundProposal` still drops any record that cites it rather than the file.
  */
 async function gatherProjectContext(fileId: string): Promise<string | null> {
-  return resolveProjectContext(fileId, async () => {
-    const supabase = await createClient();
-    const userId = await currentUserId(supabase);
-    const { data: file } = await supabase
-      .from("files")
-      .select("project_id")
-      .eq("id", fileId)
-      .maybeSingle();
-    const projectId = (file?.project_id as string | null) ?? null;
-    if (!projectId) return null;
-    return getProjectHub(supabase, userId, projectId);
+  const supabase = await createClient();
+  const userId = await currentUserId(supabase);
+  const { data: file } = await supabase
+    .from("files")
+    .select("project_id")
+    .eq("id", fileId)
+    .maybeSingle();
+  const projectId = (file?.project_id as string | null) ?? null;
+  if (!projectId) return null;
+
+  const { context } = await resolveBriefOrFallbackContext({
+    loadBriefSummary: () => readFreshBriefSummary(projectId),
+    loadFallbackContext: () =>
+      resolveProjectContext(fileId, () =>
+        getProjectHub(supabase, userId, projectId)
+      ),
   });
+  return context;
 }
 
 /**

@@ -1,6 +1,7 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { retriever } from "@/lib/rag/retrieve";
+import { readFreshBriefSummary } from "@/lib/brief/repository";
 import { runLLM, runStructured } from "@/lib/llm/run";
 import { supabaseSink } from "@/lib/llm/supabase-sink";
 import {
@@ -132,6 +133,12 @@ export type InterviewDeps = {
     sources: GroundingCitation[];
   }>;
   generateQuestion: (input: InterviewQuestionInput) => Promise<string>;
+  /**
+   * Load the project's persisted brief summary to narrow questions (card 37.5, ADR-0039). OPTIONAL
+   * and best-effort: when absent (or it returns null / throws), the interview asks exactly as before
+   * — the brief only ever suppresses already-answered questions, never changes the flow.
+   */
+  loadProjectBrief?: (projectId: string) => Promise<string | null>;
   /** Classify an answer as events vs conclusion to drive the redirect (ADR-0021). */
   classifyAnswer: (input: AnswerClassifyInput) => Promise<AnswerClassification>;
   paraphrase: (input: InterviewParaphraseInput) => Promise<CdmDraft>;
@@ -178,9 +185,26 @@ type RunCtx = {
   projectId: string | null;
   // The user-confirmed timeline the questions anchor to (ADR-0021), or null.
   timeline: Timeline | null;
+  // The persisted project brief summary (card 37.5, ADR-0039), or null when there is none. Resolved
+  // once per run and fed to every question so already-established facts are not re-asked.
+  projectBrief: string | null;
   previousQuestions: string[];
   currentTurnId: string | null;
 };
+
+/** Best-effort load of the project's brief summary; never throws (any failure → null). */
+async function loadBriefSummary(
+  deps: InterviewDeps,
+  projectId: string | null
+): Promise<string | null> {
+  if (!projectId || !deps.loadProjectBrief) return null;
+  try {
+    return await deps.loadProjectBrief(projectId);
+  } catch (err) {
+    console.error("interview brief load failed; asking without it", err);
+    return null;
+  }
+}
 
 /** Pick the timeline decision point to anchor the next question to (round-robin by progress). */
 function decisionPointFor(
@@ -287,6 +311,7 @@ async function load(
   if (!session) throw new InterviewError("interview session not found");
   const turns = await deps.repo.getTurns(sessionId);
   const { state, currentTurnId } = rehydrate(session, turns);
+  const projectBrief = await loadBriefSummary(deps, session.project_id);
   return {
     state,
     ctx: {
@@ -295,6 +320,7 @@ async function load(
       topic: session.title,
       projectId: session.project_id,
       timeline: session.timeline,
+      projectBrief,
       previousQuestions: turns.map((t) => t.question_text),
       currentTurnId,
     },
@@ -388,6 +414,7 @@ async function advance(
           evidenceContext: evidence.found ? evidence.context : null,
           previousQuestions: ctx.previousQuestions,
           decisionPoint: point,
+          projectBrief: ctx.projectBrief,
         });
         const next = reduce(state, {
           type: "question_ready",
@@ -600,6 +627,7 @@ export async function startInterview(
     topic: params.title,
     projectId: null,
     timeline: null,
+    projectBrief: null, // the untargeted Reasoning Interview is not project-anchored
     previousQuestions: [],
     currentTurnId: null,
   };
@@ -641,6 +669,7 @@ export async function startTimelineInterview(
     topic: params.title,
     projectId: params.projectId,
     timeline: null,
+    projectBrief: await loadBriefSummary(deps, params.projectId),
     previousQuestions: [],
     currentTurnId: null,
   };
@@ -942,6 +971,10 @@ export async function defaultDeps(userId: string): Promise<InterviewDeps> {
       });
       return text.trim();
     },
+    // card 37.5 (ADR-0039): feed the project's persisted brief into question generation so the
+    // interview stops re-asking what the project already establishes. Best-effort and
+    // freshness-checked; readFreshBriefSummary returns null (→ ask as before) on any problem.
+    loadProjectBrief: (projectId) => readFreshBriefSummary(projectId),
     classifyAnswer: async (input) => {
       const { data } = await runStructured({
         prompt: answerClassify,

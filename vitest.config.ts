@@ -154,6 +154,18 @@ export default defineConfig({
         "src/lib/target-roles/quick-list.ts",
         "src/lib/investigations/presentation.ts",
         "src/lib/auth/account.ts",
+        // Persisted project brief — pure FSM core, grounding, deterministic assembler, store/freshness
+        // logic, builder, consumption helper, and prompt (card 37.1–37.6, ADR-0039). The server-only
+        // boundary (brief/repository.ts) binds the real model call + Supabase store and is a
+        // logic-free Humble Object, like the other repositories.
+        "src/lib/brief/types.ts",
+        "src/lib/brief/machine.ts",
+        "src/lib/brief/validate.ts",
+        "src/lib/brief/assemble.ts",
+        "src/lib/brief/store.ts",
+        "src/lib/brief/builder.ts",
+        "src/lib/brief/context.ts",
+        "src/lib/llm/prompts/brief-entry.ts",
       ],
       thresholds: {
         lines: 80,
