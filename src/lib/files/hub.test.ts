@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import {
   setFileCaption,
   setFileProject,
+  linkFilesToProject,
   attachRecordToFile,
   detachRecordFromFile,
   type FileHubRepository,
@@ -68,6 +69,54 @@ describe("setFileProject", () => {
     const repo = makeFakeRepo();
     await setFileProject(repo, { fileId: "file-1", projectId: null });
     expect(repo.setProject).toHaveBeenCalledWith("file-1", null);
+  });
+});
+
+describe("linkFilesToProject", () => {
+  it("assigns every selected file to the project", async () => {
+    const repo = makeFakeRepo();
+    const result = await linkFilesToProject(repo, {
+      projectId: "project-9",
+      fileIds: ["file-1", "file-2"],
+    });
+
+    expect(result).toEqual({ ok: true });
+    expect(repo.setProject).toHaveBeenCalledTimes(2);
+    expect(repo.setProject).toHaveBeenCalledWith("file-1", "project-9");
+    expect(repo.setProject).toHaveBeenCalledWith("file-2", "project-9");
+  });
+
+  it("is a no-op for an empty selection (nothing changes, no error)", async () => {
+    const repo = makeFakeRepo();
+    const result = await linkFilesToProject(repo, {
+      projectId: "project-9",
+      fileIds: [],
+    });
+
+    expect(result).toEqual({ ok: true });
+    expect(repo.setProject).not.toHaveBeenCalled();
+  });
+
+  it("reassigns a file by overwriting its project (same write as a fresh link)", async () => {
+    const repo = makeFakeRepo();
+    // The file currently lives in project A; linking it to B is one setProject.
+    await linkFilesToProject(repo, {
+      projectId: "project-B",
+      fileIds: ["file-in-A"],
+    });
+    expect(repo.setProject).toHaveBeenCalledWith("file-in-A", "project-B");
+  });
+
+  it("propagates a repository error (e.g. RLS rejecting a foreign file)", async () => {
+    const repo = makeFakeRepo({
+      setProject: vi.fn(async () => {
+        throw new Error("row-level security");
+      }),
+    });
+
+    await expect(
+      linkFilesToProject(repo, { projectId: "project-9", fileIds: ["foreign"] })
+    ).rejects.toThrow("row-level security");
   });
 });
 

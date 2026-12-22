@@ -10,6 +10,7 @@ import { indexEvidenceForCurrentUser } from "@/lib/rag/evidence-index";
 import {
   setFileCaption,
   setFileProject,
+  linkFilesToProject,
   attachRecordToFile,
   detachRecordFromFile,
 } from "./hub";
@@ -150,6 +151,53 @@ export async function setFileProjectAction(
   }
   revalidatePath(`/dashboard/files/${fileId}`);
   return { notice: "Saved." };
+}
+
+/**
+ * Thin Server Action (project view, card 34): link one or more of the owner's
+ * existing files to a project. Reuses the RLS-guarded `setFileProject` per file,
+ * so a file id that isn't the caller's is rejected by the database (AC4). An empty
+ * selection is a deliberate no-op — confirming the picker with nothing checked
+ * changes nothing and is not an error. Linking a file that already belongs to
+ * another project overwrites its `project_id` (the reassign path).
+ */
+export async function linkFilesToProjectAction(
+  projectId: string,
+  fileIds: string[]
+): Promise<FileActionState> {
+  if (fileIds.length === 0) {
+    return { notice: "No files selected." };
+  }
+  const { repo } = await hubRepoForUser();
+  try {
+    await linkFilesToProject(repo, { projectId, fileIds });
+  } catch {
+    return { error: "Could not link those files. Please try again." };
+  }
+  revalidatePath(`/dashboard/projects/${projectId}`);
+  return {
+    notice: `Linked ${fileIds.length} file${fileIds.length === 1 ? "" : "s"}.`,
+  };
+}
+
+/**
+ * Thin Server Action (project view, card 34): remove a file from a project by
+ * clearing its `project_id`. The file row and its bytes are untouched (AC3) — it
+ * simply leaves the project's Evidence. `projectId` is used only to revalidate
+ * the originating project page.
+ */
+export async function unlinkFileFromProjectAction(
+  projectId: string,
+  fileId: string
+): Promise<FileActionState> {
+  const { repo } = await hubRepoForUser();
+  try {
+    await setFileProject(repo, { fileId, projectId: null });
+  } catch {
+    return { error: "Could not unlink that file. Please try again." };
+  }
+  revalidatePath(`/dashboard/projects/${projectId}`);
+  return { notice: "Unlinked." };
 }
 
 /** Thin Server Action (file hub): attach a decision record this file supports. */

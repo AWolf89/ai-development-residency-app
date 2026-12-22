@@ -48,6 +48,23 @@ export async function setFileProject(
   return { ok: true };
 }
 
+/**
+ * Link several of the user's files to one project in a single pass (card 34).
+ * An empty list is a deliberate no-op (no repo calls, no error) — confirming the
+ * picker with nothing selected must change nothing. Reassigning a file already in
+ * another project just overwrites its `project_id`. RLS rejects a file the caller
+ * does not own, which surfaces as a thrown error the Server Action maps to a message.
+ */
+export async function linkFilesToProject(
+  repo: FileHubRepository,
+  params: { projectId: string; fileIds: string[] }
+): Promise<HubResult> {
+  for (const fileId of params.fileIds) {
+    await repo.setProject(fileId, params.projectId);
+  }
+  return { ok: true };
+}
+
 /** Attach a decision record this file supports (via evidence_links). */
 export async function attachRecordToFile(
   repo: FileHubRepository,
