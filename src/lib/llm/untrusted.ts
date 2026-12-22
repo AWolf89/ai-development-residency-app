@@ -7,6 +7,7 @@ export type UntrustedTag =
   | "document"
   | "new_document"
   | "existing_evidence"
+  | "project_context"
   | "avoid";
 
 export function wrapUntrusted(tag: UntrustedTag, text: string): string {

@@ -5,7 +5,8 @@ import { supabaseSink } from "@/lib/llm/supabase-sink";
 import { fileProposal } from "@/lib/llm/prompts/file-proposal";
 import { saveProject } from "@/lib/projects/save";
 import { createSupabaseProjectRepository } from "@/lib/projects/repository";
-import { getProjects } from "@/lib/projects/queries";
+import { getProjects, getProjectHub } from "@/lib/projects/queries";
+import { resolveProjectContext } from "./project-context";
 import { saveDecisionRecord } from "@/lib/decision-records/save";
 import { createSupabaseDecisionRecordRepository } from "@/lib/decision-records/repository";
 import { indexDecisionRecordEvidence } from "@/lib/decision-records/index-evidence";
@@ -39,6 +40,27 @@ async function currentUserId(
 }
 
 /**
+ * Best-effort read of a file's project context for the proposal prompt (card 36, ADR-0038).
+ * The thin Supabase loader (find the file's project, read its hub); all resilience and
+ * shaping lives in the DI-tested `resolveProjectContext`, so any failure here degrades to a
+ * file-alone proposal (AC5).
+ */
+async function gatherProjectContext(fileId: string): Promise<string | null> {
+  return resolveProjectContext(fileId, async () => {
+    const supabase = await createClient();
+    const userId = await currentUserId(supabase);
+    const { data: file } = await supabase
+      .from("files")
+      .select("project_id")
+      .eq("id", fileId)
+      .maybeSingle();
+    const projectId = (file?.project_id as string | null) ?? null;
+    if (!projectId) return null;
+    return getProjectHub(supabase, userId, projectId);
+  });
+}
+
+/**
  * Run one proposal pass for a file: resolve its text (vision for images, cached), then ask the
  * model to propose a project + evidence records, and ground the result. `priorAnswers` carries the
  * user's clarification answers on a re-run. This NEVER writes — it only proposes (AC3).
@@ -48,10 +70,18 @@ export async function proposeFromFile(
   priorAnswers?: { question: string; answer: string }[]
 ): Promise<FileProposal> {
   const { text } = await resolveFileText(fileId);
+  // card 36 / ADR-0038: when the file belongs to a project, feed what the project already
+  // knows into the prompt so the model stops re-asking answered questions. Best-effort —
+  // any failure (or an empty/absent project) degrades to today's file-alone flow (AC5).
+  const projectContext = await gatherProjectContext(fileId);
 
   const { data } = await runStructured({
     prompt: fileProposal,
-    input: { fileText: text, priorAnswers },
+    input: {
+      fileText: text,
+      priorAnswers,
+      projectContext: projectContext ?? undefined,
+    },
     schema: proposalOutputSchema,
     sink: supabaseSink,
     // A confident proposal (project + many records) is far larger than the default cap allows;
