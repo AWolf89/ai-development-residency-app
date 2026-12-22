@@ -40,15 +40,13 @@ whole-project analysis (card 37)?**
 
 ## Considered Options
 
-* Structured project-context summary from the existing project hub, injected into the
-  prompt as a read-only block (reuses `getProjectHub`)
+* Structured project-context summary from the project hub, injected as a read-only block
 * Re-read and concatenate every other assigned file's full text into the prompt
-* Build a RAG retrieval over the project's evidence and inject only the top-scoring passages
+* RAG retrieval over the project's evidence, injecting top-scoring passages
 
 ## Decision Outcome
 
-Chosen option: **"Structured project-context summary from the existing project hub, injected
-as a read-only block"**, because it removes the re-asking with the smallest, most bounded
+Chosen option: "Structured project-context summary from the project hub, injected as a read-only block", because it removes the re-asking with the smallest, most bounded
 change, keeps the grounding gate exactly as it is, and respects the token caps — while
 leaving the heavyweight cross-file synthesis to card 37 where it belongs.
 
