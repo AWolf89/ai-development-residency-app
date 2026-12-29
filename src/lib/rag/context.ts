@@ -19,6 +19,28 @@ export function isRelevant(hit: Hit, minSimilarity: number): boolean {
   return hit.keyword_rank !== null || (hit.similarity ?? 0) >= minSimilarity;
 }
 
+/**
+ * Order relevant hits so a hit that *plainly* matches the query — one whose text contains the
+ * query's terms (`keyword_rank !== null`) — is packed into the limited context before a
+ * weaker, semantic-only hit. Stable within each group, so when every hit is the same kind the
+ * order is unchanged.
+ *
+ * This is the recall-consistency fix for the Gap Check (card F2): a single claim is scored
+ * slightly differently against each requirement's query, so under the character budget a
+ * semantic-only chunk could crowd it out of the context for one requirement while it survived
+ * for a closely-related one — the same claim recalled here, missed there. Keeping literal
+ * matches first makes a claim that plainly supports a requirement recalled for *every*
+ * requirement its text plainly supports, within one run.
+ */
+export function prioritizeKeywordMatches(hits: Hit[]): Hit[] {
+  const keyword: Hit[] = [];
+  const semantic: Hit[] = [];
+  for (const hit of hits) {
+    (hit.keyword_rank !== null ? keyword : semantic).push(hit);
+  }
+  return [...keyword, ...semantic];
+}
+
 /** Render one hit as a citable context line: "[source · id · section] content". */
 export function formatHit(hit: Hit): string {
   const parts = [hit.source, hit.ref_id];
@@ -31,7 +53,9 @@ export function buildContext(hits: Hit[], options: BuildOptions): Retrieval {
   const minSimilarity = options.minSimilarity ?? RAG_CONFIG.minSimilarity;
   const maxContextChars = options.maxContextChars ?? RAG_CONFIG.maxContextChars;
 
-  const relevant = hits.filter((h) => isRelevant(h, minSimilarity));
+  const relevant = prioritizeKeywordMatches(
+    hits.filter((h) => isRelevant(h, minSimilarity))
+  );
   if (relevant.length === 0) {
     return {
       found: false,
@@ -41,14 +65,17 @@ export function buildContext(hits: Hit[], options: BuildOptions): Retrieval {
     };
   }
 
-  // Take whole blocks until the char budget is reached (never split a block mid-way).
+  // Take whole blocks until the char budget is reached (never split a block mid-way). A block
+  // that would overflow is skipped, not a stop signal: a smaller, still-relevant block later in
+  // the ranking is kept rather than dropped because one earlier chunk happened to be large. The
+  // first relevant block is always kept, even if it alone exceeds the budget.
   const blocks: string[] = [];
   const used: Hit[] = [];
   let length = 0;
   for (const hit of relevant) {
     const block = formatHit(hit);
     const added = length === 0 ? block.length : length + 2 + block.length; // "\n\n"
-    if (used.length > 0 && added > maxContextChars) break;
+    if (used.length > 0 && added > maxContextChars) continue;
     blocks.push(block);
     used.push(hit);
     length = added;

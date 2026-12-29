@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { buildContext, isRelevant, formatHit } from "./context";
+import {
+  buildContext,
+  isRelevant,
+  formatHit,
+  prioritizeKeywordMatches,
+} from "./context";
 import { NOT_FOUND } from "./config";
 import type { Hit } from "./types";
 
@@ -101,10 +106,11 @@ describe("buildContext", () => {
     expect(out.found).toBe(true);
     expect(out.context).toContain("[onet · 15-2051.00 · tasks]");
     expect(out.context).toContain("[techfleet-spf · sql]");
-    // Two occupation sections dedup to one citation; SQL is a second.
+    // Two occupation sections dedup to one citation; SQL is a second. The SQL hit matched a
+    // keyword, so it leads the semantic-only occupation sections (prioritizeKeywordMatches).
     expect(out.sources).toEqual([
-      { source: "onet", id: "15-2051.00", title: "Data Scientists" },
       { source: "techfleet-spf", id: "sql", title: "SQL" },
+      { source: "onet", id: "15-2051.00", title: "Data Scientists" },
     ]);
   });
 
@@ -145,5 +151,101 @@ describe("buildContext", () => {
     );
     expect(out.found).toBe(true);
     expect(out.context).toContain("· A · tasks]");
+  });
+
+  it("skips an oversize block but keeps a later block that still fits (recall)", () => {
+    const big = "x".repeat(400);
+    const out = buildContext(
+      [
+        hit({ ref_id: "A", content: "small", similarity: 0.9 }),
+        hit({ ref_id: "B", content: big, similarity: 0.9 }), // overflows — skipped, not a stop
+        hit({ ref_id: "C", content: "also small", similarity: 0.9 }),
+      ],
+      { corpus: "reference", maxContextChars: 60 }
+    );
+    // Before the fix a single oversize block stopped packing and dropped C entirely.
+    expect(out.sources.map((s) => s.id)).toEqual(["A", "C"]);
+  });
+});
+
+describe("prioritizeKeywordMatches", () => {
+  it("moves keyword matches ahead of semantic-only hits, stably", () => {
+    const k1 = hit({ ref_id: "k1", keyword_rank: 1 });
+    const s1 = hit({ ref_id: "s1", keyword_rank: null, similarity: 0.9 });
+    const k2 = hit({ ref_id: "k2", keyword_rank: 2 });
+    const s2 = hit({ ref_id: "s2", keyword_rank: null, similarity: 0.8 });
+    expect(
+      prioritizeKeywordMatches([s1, k1, s2, k2]).map((h) => h.ref_id)
+    ).toEqual(["k1", "k2", "s1", "s2"]);
+  });
+
+  it("leaves order unchanged when every hit is the same kind", () => {
+    const a = hit({ ref_id: "a", keyword_rank: null, similarity: 0.9 });
+    const b = hit({ ref_id: "b", keyword_rank: null, similarity: 0.8 });
+    expect(prioritizeKeywordMatches([a, b]).map((h) => h.ref_id)).toEqual([
+      "a",
+      "b",
+    ]);
+  });
+});
+
+/**
+ * Card F2 regression: a claim that plainly supports two requirements must be recalled for
+ * BOTH within one run. Each requirement's query scores the same evidence pool a little
+ * differently; without keyword-prioritised packing a semantic-only chunk can crowd the claim
+ * out of the limited context for one requirement while it survives for a closely-related one.
+ */
+describe("consistent recall across requirements (card F2)", () => {
+  // The user's own claim: cutting production incidents ~60%. It keyword-matches "incident".
+  const incidentClaim = (over: Partial<Hit> = {}): Hit =>
+    hit({
+      id: "ev:incident-claim",
+      source: "decision_record",
+      ref_id: "Reduced incidents 60%",
+      title: "Reduced incidents 60%",
+      section: "",
+      content: "Cut production incidents by roughly 60% over two quarters.",
+      keyword_rank: 1,
+      ...over,
+    });
+
+  // A large, semantic-only chunk that would exhaust the budget if packed first.
+  const filler = (id: string): Hit =>
+    hit({
+      id: `ev:${id}`,
+      source: "decision_record",
+      ref_id: id,
+      title: id,
+      section: "",
+      content: "y".repeat(400),
+      keyword_rank: null,
+      similarity: 0.6,
+    });
+
+  const BUDGET = 500;
+
+  it("recalls the incident claim ranked first for requirement A", () => {
+    const out = buildContext(
+      [incidentClaim({ score: 0.05 }), filler("fillerA")],
+      {
+        corpus: "evidence",
+        maxContextChars: BUDGET,
+      }
+    );
+    expect(out.sources.map((s) => s.id)).toContain("Reduced incidents 60%");
+  });
+
+  it("still recalls the SAME claim when it ranks below filler for requirement B", () => {
+    // Requirement B's query scores the filler above the claim; the RPC returns it first.
+    const out = buildContext(
+      [filler("fillerB"), incidentClaim({ score: 0.01 })],
+      {
+        corpus: "evidence",
+        maxContextChars: BUDGET,
+      }
+    );
+    // The keyword-matching claim is packed ahead of the semantic-only filler, so it survives
+    // the budget here too — recalled for both requirements, not just the one where it ranked high.
+    expect(out.sources.map((s) => s.id)).toContain("Reduced incidents 60%");
   });
 });
