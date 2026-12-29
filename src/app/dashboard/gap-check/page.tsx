@@ -160,7 +160,7 @@ export default async function GapCheckPage({
         <Stack spacing={3}>
           <PageHeading
             title="Gap check"
-            subtitle="Compare a job description's requirements with your confirmed evidence."
+            subtitle="Compare a job description's requirements with your saved evidence and self-reported claims."
           />
           <Typography variant="body2" color="text.secondary">
             You have no target roles yet. Add one by pasting a job description,
@@ -210,7 +210,7 @@ export default async function GapCheckPage({
       <Stack spacing={4}>
         <PageHeading
           title={title}
-          subtitle="Each requirement from the job description, compared with your confirmed evidence."
+          subtitle="Each requirement from the job description, compared with your saved evidence and self-reported claims."
           action={
             <Button
               href={`/dashboard/target-roles/${selected.id}/edit`}

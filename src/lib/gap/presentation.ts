@@ -113,15 +113,45 @@ const UNVERIFIED_NEXT_STEP =
   "Not found in your evidence yet — investigate what you've done before treating it as a gap";
 const DEVELOPMENT_FALLBACK = "No evidence or recollection found";
 
+/**
+ * A supporting citation is either the user's own **self-reported claim** (a `decision_record`
+ * chunk — their own account of what they did, not independently confirmed) or an uploaded
+ * **artifact/file** that corroborates it. The Gap Check must keep these honest and never pass a
+ * self-report off as confirmed evidence (card F2): a claim the user wrote about themselves is
+ * not verified proof. Reference material (O*NET / framework) is neither and is left unlabelled.
+ */
+export function isSelfReportedCitation(citation: Citation): boolean {
+  return citation.source === "decision_record";
+}
+
+/**
+ * Describe what backs a Demonstrated/Partially-demonstrated requirement, distinguishing the
+ * user's self-reported claims from file-backed evidence so the copy never overstates a
+ * self-report as "confirmed evidence" (card F2).
+ */
 function citationSummary(citations: Citation[]): string {
   // Defensive: the backend downgrades an uncited met/partial to gap (ADR-0011), so a
   // cited row should always carry ≥1 citation — but never render an empty cell.
   if (citations.length === 0) {
     return "Supported by your evidence";
   }
-  const primary = citations[0].title;
   const count = citations.length;
-  return `${primary} · ${count} source${count === 1 ? "" : "s"}`;
+  const sourceWord = count === 1 ? "source" : "sources";
+  const corroborating = citations.filter((c) => !isSelfReportedCitation(c));
+
+  // Nothing file-backed: this rests only on the user's own words. Label it as such.
+  if (corroborating.length === 0) {
+    return count === 1
+      ? `Self-reported claim: ${citations[0].title}`
+      : `${count} self-reported claims`;
+  }
+
+  // Lead with a corroborating (file-backed) source; flag when a self-report is also in the mix.
+  const primary = corroborating[0].title;
+  const base = `${primary} · ${count} ${sourceWord}`;
+  return corroborating.length === count
+    ? base
+    : `${base}, incl. a self-reported claim`;
 }
 
 /**

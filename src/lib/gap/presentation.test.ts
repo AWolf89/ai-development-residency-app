@@ -5,10 +5,18 @@ import {
   summarize,
   evidenceCell,
   selectActiveRole,
+  isSelfReportedCitation,
 } from "./presentation";
 
 const cite = (title: string): Citation => ({
   source: "file",
+  id: title.toLowerCase().replace(/\s+/g, "-"),
+  title,
+});
+
+/** A self-reported claim: a `decision_record` chunk (the user's own account, no file). */
+const selfCite = (title: string): Citation => ({
+  source: "decision_record",
   id: title.toLowerCase().replace(/\s+/g, "-"),
   title,
 });
@@ -119,6 +127,45 @@ describe("evidenceCell", () => {
     });
   });
 
+  it("labels a requirement backed only by a self-reported claim as such — never 'confirmed evidence' (card F2)", () => {
+    const cell = evidenceCell({
+      verdict: "met",
+      citations: [selfCite("Reduced incidents 60%")],
+      rationale: "x",
+    });
+    expect(cell).toEqual({
+      kind: "evidence",
+      text: "Self-reported claim: Reduced incidents 60%",
+    });
+    if (cell.kind === "evidence") {
+      expect(cell.text.toLowerCase()).not.toContain("confirmed evidence");
+    }
+  });
+
+  it("counts multiple self-reported-only claims without calling them confirmed", () => {
+    const cell = evidenceCell({
+      verdict: "partial",
+      citations: [selfCite("Led migration"), selfCite("Cut costs")],
+      rationale: "x",
+    });
+    expect(cell).toEqual({ kind: "evidence", text: "2 self-reported claims" });
+  });
+
+  it("leads with the file-backed source and flags a self-report in the mix", () => {
+    const cell = evidenceCell({
+      verdict: "met",
+      citations: [
+        cite("Incident post-mortem.pdf"),
+        selfCite("My recollection"),
+      ],
+      rationale: "x",
+    });
+    expect(cell).toEqual({
+      kind: "evidence",
+      text: "Incident post-mortem.pdf · 2 sources, incl. a self-reported claim",
+    });
+  });
+
   it("routes an unverified (unknown) requirement to investigation, not a file upload or course (AC2)", () => {
     const cell = evidenceCell({
       verdict: "unknown",
@@ -156,6 +203,20 @@ describe("evidenceCell", () => {
       kind: "none",
       text: "No evidence or recollection found",
     });
+  });
+});
+
+describe("isSelfReportedCitation", () => {
+  it("is true for a decision_record chunk (the user's own claim)", () => {
+    expect(isSelfReportedCitation(selfCite("x"))).toBe(true);
+  });
+  it("is false for a file-backed artifact", () => {
+    expect(isSelfReportedCitation(cite("x"))).toBe(false);
+  });
+  it("is false for reference material (O*NET / framework)", () => {
+    expect(
+      isSelfReportedCitation({ source: "onet", id: "15-2051.00", title: "x" })
+    ).toBe(false);
   });
 });
 
