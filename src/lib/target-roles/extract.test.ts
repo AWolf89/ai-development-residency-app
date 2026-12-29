@@ -36,15 +36,53 @@ describe("extractRequirements", () => {
     ]);
   });
 
-  it("splits a semicolon-separated line within a section", () => {
+  it("keeps a semicolon-joined bullet as a single requirement (F3)", () => {
+    // A lone semicolon is punctuation, not a split point: splitting on it
+    // over-segments one cohesive bullet into artificial near-duplicates.
     const jd = [
       "Requirements:",
       "Python; SQL; strong communication skills",
     ].join("\n");
     expect(extractRequirements(jd)).toEqual([
-      "Python",
-      "SQL",
-      "strong communication skills",
+      "Python; SQL; strong communication skills",
+    ]);
+  });
+
+  it("keeps a compound bullet with a sub-clause as one requirement (F3)", () => {
+    // BDD: "Define metrics and SLOs; reduce p99 latency" -> one requirement.
+    const jd = [
+      "Responsibilities:",
+      "- Define metrics and SLOs; reduce p99 latency",
+    ].join("\n");
+    expect(extractRequirements(jd)).toEqual([
+      "Define metrics and SLOs; reduce p99 latency",
+    ]);
+  });
+
+  it("does not split a bullet of two distinct skills on the semicolon (F3)", () => {
+    // BDD: "Mentor engineers; own the on-call rotation" MAY split; we choose to
+    // keep it whole, preferring under-splitting over a brittle distinct-skill
+    // classifier. Punctuation alone never forces a split.
+    const jd = [
+      "Responsibilities:",
+      "- Mentor engineers; own the on-call rotation",
+    ].join("\n");
+    expect(extractRequirements(jd)).toEqual([
+      "Mentor engineers; own the on-call rotation",
+    ]);
+  });
+
+  it("still separates genuine list items by newline and bullet marker", () => {
+    // Semicolons no longer split, but real list structure (one item per line,
+    // each with its own marker) is preserved.
+    const jd = [
+      "Requirements:",
+      "- Mentor engineers; own the on-call rotation",
+      "- Define metrics and SLOs; reduce p99 latency",
+    ].join("\n");
+    expect(extractRequirements(jd)).toEqual([
+      "Mentor engineers; own the on-call rotation",
+      "Define metrics and SLOs; reduce p99 latency",
     ]);
   });
 

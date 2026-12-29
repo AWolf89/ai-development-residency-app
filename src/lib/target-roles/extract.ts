@@ -80,12 +80,16 @@ function stripMarker(line: string): string {
 function splitItems(lines: string[]): string[] {
   const items: string[] = [];
   for (const line of lines) {
-    // A single line may pack several requirements separated by semicolons.
-    for (const part of line.split(";")) {
-      const cleaned = stripMarker(part).replace(/\s+/g, " ").trim();
-      if (cleaned.length > 0) {
-        items.push(cleaned);
-      }
+    // One line = one requirement. We deliberately do NOT split on semicolons:
+    // a lone ";" usually joins clauses of a single cohesive bullet (e.g.
+    // "Define metrics and SLOs; reduce p99 latency"), so splitting on it
+    // over-segments the list into artificial near-duplicates (F3). Genuine
+    // list structure is carried by newlines and bullet markers (see toLines /
+    // stripMarker), which still separate items; we prefer under-splitting a
+    // compound bullet over inventing a brittle "distinct-skill" classifier.
+    const cleaned = stripMarker(line).replace(/\s+/g, " ").trim();
+    if (cleaned.length > 0) {
+      items.push(cleaned);
     }
   }
   return items;
