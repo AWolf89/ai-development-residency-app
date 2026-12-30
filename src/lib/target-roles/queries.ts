@@ -74,6 +74,26 @@ export async function getTargetRoleForOverview(
   return (data as TargetRoleOverviewRow | null) ?? null;
 }
 
+/**
+ * One requirement, scoped to its role (and, via RLS, to the owner). Returns null
+ * when the id is unknown or does not belong to `targetRoleId` — the per-requirement
+ * gap-check action (card F4) uses this to reject a requirement id that isn't part of
+ * the role it claims, so the client loop can't classify a foreign requirement.
+ */
+export async function getRequirementForRole(
+  supabase: ServerClient,
+  targetRoleId: string,
+  requirementId: string
+): Promise<RoleRequirementItem | null> {
+  const { data } = await supabase
+    .from("role_requirements")
+    .select("id, target_role_id, requirement_text, source, reference_item_id")
+    .eq("id", requirementId)
+    .eq("target_role_id", targetRoleId)
+    .maybeSingle();
+  return (data as RoleRequirementItem | null) ?? null;
+}
+
 /** The requirements for one or more target roles (RLS-scoped to the owner). */
 export async function getRequirementsForRoles(
   supabase: ServerClient,
