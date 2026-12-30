@@ -4,6 +4,7 @@
  * with canned inputs (Humble Object, CLAUDE.md §3). Every item is derived from a real signal — the
  * queue never invents work (AC1/AC4): an empty signal set yields an empty queue.
  */
+import { normalizeRequirementLabel, sortQueue } from "./grouping";
 import {
   KIND_PRIORITY,
   type InvestigationItem,
@@ -59,6 +60,10 @@ export function buildQueue(signals: InvestigationSignals): InvestigationItem[] {
       },
       priority: KIND_PRIORITY.unverified_requirement,
       createdAt: r.updatedAt,
+      // Fold every unverified requirement for one target role under that role (F9), and merge
+      // near-duplicate requirement texts within it, so a single pasted JD can't flood the queue.
+      group: { key: r.targetRoleId, label: r.targetRoleTitle },
+      dedupeKey: normalizeRequirementLabel(r.label),
     });
   }
 
@@ -156,16 +161,10 @@ export function buildQueue(signals: InvestigationSignals): InvestigationItem[] {
   }
 
   // De-dup by derived id (a subject could surface the same signal twice), then order: priority
-  // ascending, newest first within a priority, stable by id as a final tiebreak.
+  // ascending, newest first within a priority, stable by id as a final tiebreak (sortQueue). This
+  // stays the flat, fully-itemised list (the "see all" view); collapseQueue groups it for display.
   const deduped = Array.from(new Map(items.map((i) => [i.id, i])).values());
-  deduped.sort((a, b) => {
-    if (a.priority !== b.priority) return a.priority - b.priority;
-    const at = a.createdAt ?? "";
-    const bt = b.createdAt ?? "";
-    if (at !== bt) return at < bt ? 1 : -1; // newest first
-    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-  });
-  return deduped;
+  return sortQueue(deduped);
 }
 
 /** True when there is nothing outstanding — the honest empty state (AC4). */

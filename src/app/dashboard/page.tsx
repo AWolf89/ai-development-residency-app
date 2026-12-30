@@ -12,6 +12,7 @@ import { collectHealthInputs } from "@/lib/evidence-health/signals";
 import { buildHealth } from "@/lib/evidence-health/build";
 import { collectSignals } from "@/lib/investigations/signals";
 import { buildQueue } from "@/lib/investigations/build";
+import { collapseQueue } from "@/lib/investigations/grouping";
 import { getSavedSummary } from "@/lib/career-summary/queries";
 import { getTagsBySource } from "@/lib/decision-records/record-reference-tags";
 import {
@@ -84,8 +85,12 @@ export default async function DashboardPage({
   const health = buildHealth(await collectHealthInputs(supabase, user.id));
 
   // The prioritised Investigation Queue, for the glanceable snapshot (full queue lives at
-  // /dashboard/investigations). Read-only projection; nothing is written here.
-  const investigations = buildQueue(await collectSignals(supabase, user.id));
+  // /dashboard/investigations). Collapsed to the grouped view (F9) so one pasted JD shows as a
+  // single per-role entry here and the "N open" chip matches the "Outstanding investigations" KPI.
+  // Read-only projection; nothing is written here.
+  const investigations = collapseQueue(
+    buildQueue(await collectSignals(supabase, user.id))
+  );
 
   // The saved career summary (build order 46), read for the summary band. Generation and saving
   // happen in the client region via split server actions; nothing is written on this read.

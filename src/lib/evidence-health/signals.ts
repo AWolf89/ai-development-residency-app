@@ -4,6 +4,7 @@ import { getClaims } from "@/lib/claims/queries";
 import { isActiveLifecycle } from "@/lib/claims/lifecycle";
 import { collectSignals } from "@/lib/investigations/signals";
 import { buildQueue } from "@/lib/investigations/build";
+import { collapseQueue } from "@/lib/investigations/grouping";
 import { getProjects } from "@/lib/projects/queries";
 import {
   getTargetRoles,
@@ -46,10 +47,15 @@ async function getClaimLifecycles(supabase: ServerClient, userId: string) {
   return claims.map((c) => c.lifecycle).filter((l) => isActiveLifecycle(l));
 }
 
-/** Size of the Investigation Queue — reuses the investigations projection, so the two never drift. */
+/**
+ * Size of the Investigation Queue as the user sees it — the *collapsed* view (F9), where every
+ * unverified requirement for a role folds into one entry and near-duplicates merge. Counting the
+ * grouped list (not the flat one) keeps the "Outstanding investigations" KPI in step with the page,
+ * so a single pasted JD never shows "13 open" against a three-line list.
+ */
 async function getInvestigationCount(supabase: ServerClient, userId: string) {
   const signals = await collectSignals(supabase, userId);
-  return buildQueue(signals).length;
+  return collapseQueue(buildQueue(signals)).length;
 }
 
 /**

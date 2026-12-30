@@ -24,6 +24,7 @@ describe("buildQueue — mapping", () => {
           {
             requirementId: "r1",
             targetRoleId: "role-9",
+            targetRoleTitle: "Senior PM",
             label: "SQL",
             verdict: "gap",
             updatedAt: "2026-11-01",
@@ -44,6 +45,7 @@ describe("buildQueue — mapping", () => {
           {
             requirementId: "r1",
             targetRoleId: "role-9",
+            targetRoleTitle: "Senior PM",
             label: "SQL",
             verdict: "unknown",
             updatedAt: "2026-11-01",
@@ -176,6 +178,7 @@ describe("buildQueue — prioritisation", () => {
           {
             requirementId: "r1",
             targetRoleId: "role-9",
+            targetRoleTitle: "Senior PM",
             label: "SQL",
             verdict: "gap",
             updatedAt: "2026-11-01",
