@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { competenciesForClaim, buildCompetenciesByClaim } from "./derive";
+import { buildFacetTabs, filterClaims } from "@/lib/claims/presentation";
 import type { Claim } from "@/lib/claims/types";
 import type { TagsByFile } from "@/lib/demonstrated-skills/types";
 
@@ -119,6 +120,51 @@ describe("competenciesForClaim", () => {
     const c = claim({ sourceFileIds: ["f1"], category: "technical" });
     const tags: TagsByFile = { f1: [skillTag("Prototyping")] };
     expect(competenciesForClaim(c, tags)).toEqual(["technical"]);
+  });
+});
+
+// F8: the facet tabs read from `buildCompetenciesByClaim` → `buildFacetTabs`. These exercise the
+// full tags→counts pipeline (not just the per-claim roll-up) so a saved claim that gets skill tags
+// lands in a non-zero facet, which is exactly the always-(0) bug F8 fixes once records are tagged.
+describe("F8: tagged claims populate the facet tabs (tags → counts)", () => {
+  it("a clearly technical claim lands in the Technical facet with a non-zero count", () => {
+    // A tagged record keyed by its own id (the manual/interview case: no source file). "Prototyping"
+    // rolls up to technical.
+    const c = claim({ id: "rec-1", sourceFileIds: [] });
+    const byClaim = buildCompetenciesByClaim([c], {
+      "rec-1": [skillTag("Prototyping")],
+    });
+    const tabs = buildFacetTabs([c], byClaim);
+    const technical = tabs.find((t) => t.key === "technical");
+    expect(technical?.count).toBeGreaterThanOrEqual(1);
+    // And the claim shows under the Technical tab.
+    expect(filterClaims([c], "technical", byClaim).map((x) => x.id)).toEqual([
+      "rec-1",
+    ]);
+  });
+
+  it("facet tab counts equal the number of claims in each facet across a mix", () => {
+    const claims = [
+      claim({ id: "a", sourceFileIds: ["fa"] }), // Vision Formation → leadership
+      claim({ id: "b", sourceFileIds: [] }), // Prototyping → technical (own record tag)
+      claim({ id: "c", sourceFileIds: ["fc"] }), // Stakeholder Management → stakeholders
+      claim({ id: "d", sourceFileIds: [] }), // no tags → Unfiled
+    ];
+    const tags: TagsByFile = {
+      fa: [skillTag("Vision Formation")],
+      b: [skillTag("Prototyping")],
+      fc: [skillTag("Stakeholder Management")],
+    };
+    const byClaim = buildCompetenciesByClaim(claims, tags);
+    const byKey = Object.fromEntries(
+      buildFacetTabs(claims, byClaim).map((t) => [t.key, t.count])
+    );
+    expect(byKey.all).toBe(4);
+    expect(byKey.leadership).toBe(1);
+    expect(byKey.technical).toBe(1);
+    expect(byKey.stakeholders).toBe(1);
+    expect(byKey.delivery).toBe(0);
+    expect(byKey.unfiled).toBe(1);
   });
 });
 
