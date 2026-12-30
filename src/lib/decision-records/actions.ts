@@ -7,6 +7,7 @@ import { saveDecisionRecord } from "./save";
 import { validateDecisionRecord } from "./validation";
 import { createSupabaseDecisionRecordRepository } from "./repository";
 import { indexDecisionRecordEvidence } from "./index-evidence";
+import { tagRecordWithFrameworkSkills } from "./record-reference-tags";
 import { runOnce, isValidRequestId } from "@/lib/idempotency/guard";
 import { createSupabaseIdempotencyStore } from "@/lib/idempotency/store";
 
@@ -93,20 +94,38 @@ export async function saveDecisionRecordAction(
       throw new Error(result.error);
     }
 
+    const fields = {
+      title: input.title,
+      situation: input.situation,
+      cue: input.cue || undefined,
+      decision: input.decision,
+      why: input.why || undefined,
+      outcome: input.outcome,
+    };
+
     try {
       await indexDecisionRecordEvidence({
         recordId: result.recordId,
-        fields: {
-          title: input.title,
-          situation: input.situation,
-          cue: input.cue || undefined,
-          decision: input.decision,
-          why: input.why || undefined,
-          outcome: input.outcome,
-        },
+        fields,
       });
     } catch (err) {
       console.error("evidence indexing failed for decision record", err);
+    }
+
+    // Attribute competencies (ADR-0037, AC6 / F8): tag this record's text against the framework via
+    // the SAME closed-RAG retrieval the file analysis uses (no model call), so its matched skills
+    // roll up to the competency facets instead of leaving every manually-added claim under "Unfiled"
+    // (the cause of the always-(0) facet tabs). Mirrors the interview accept path; best-effort for
+    // the same reason as indexing — the record is already saved, so a tagging failure never fails it.
+    // Idempotent replace semantics make this safe on an edit re-save too.
+    try {
+      await tagRecordWithFrameworkSkills(supabase, {
+        recordId: result.recordId,
+        userId: user.id,
+        fields,
+      });
+    } catch (err) {
+      console.error("framework skill tagging failed for decision record", err);
     }
 
     revalidatePath("/dashboard");
