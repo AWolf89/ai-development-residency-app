@@ -32,7 +32,7 @@ import { selectGapLearningEvidence } from "@/lib/learning-moments/gap-evidence";
 import StatusChip from "@/components/StatusChip";
 import PageHeading from "@/components/PageHeading";
 import { serifStack, brand } from "@/theme-tokens";
-import RunGapCheckButton from "./RunGapCheckButton";
+import GapCheckRunner from "./GapCheckRunner";
 import RolePicker from "./RolePicker";
 import InvestigateDialog from "./InvestigateDialog";
 import LearningEvidencePanel from "./LearningEvidencePanel";
@@ -254,8 +254,9 @@ export default async function GapCheckPage({
                     } checked.`
                   : "Not checked yet. Run a gap check to classify each requirement against your evidence."}
               </Typography>
-              <RunGapCheckButton
+              <GapCheckRunner
                 roleId={selected.id}
+                requirementIds={requirements.map((req) => req.id)}
                 hasAssessments={hasAssessments}
               />
             </Stack>
