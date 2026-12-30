@@ -26,7 +26,7 @@ async function getUnverifiedRequirements(
   const { data } = await supabase
     .from("requirement_gap_assessments")
     .select(
-      "role_requirement_id, target_role_id, verdict, updated_at, role_requirements(requirement_text)"
+      "role_requirement_id, target_role_id, verdict, updated_at, role_requirements(requirement_text), target_roles(title)"
     )
     .in("verdict", ["gap", "unknown"]);
 
@@ -36,10 +36,12 @@ async function getUnverifiedRequirements(
     verdict: "gap" | "unknown";
     updated_at: string;
     role_requirements: { requirement_text: string } | null;
+    target_roles: { title: string } | null;
   };
   return ((data ?? []) as unknown as Row[]).map((r) => ({
     requirementId: r.role_requirement_id,
     targetRoleId: r.target_role_id,
+    targetRoleTitle: r.target_roles?.title ?? "this role",
     label: r.role_requirements?.requirement_text ?? "Requirement",
     verdict: r.verdict,
     updatedAt: r.updated_at,

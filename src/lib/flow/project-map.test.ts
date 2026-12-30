@@ -28,6 +28,7 @@ const signals: InvestigationSignals = {
     {
       requirementId: "req-1",
       targetRoleId: "role-1",
+      targetRoleTitle: "Team Lead",
       label: "Lead a team",
       verdict: "unknown",
       updatedAt: "2026-12-10T00:00:00Z",

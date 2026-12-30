@@ -49,6 +49,19 @@ export type InvestigationItem = {
   priority: number;
   /** ISO timestamp for the newest-first secondary sort (optional; absent sorts last within a kind). */
   createdAt?: string;
+  /**
+   * When set, items sharing this `group.key` collapse into one grouped entry in the default view
+   * (F9): e.g. every unverified requirement for one target role folds under that role so a single
+   * pasted JD can't flood the queue. `label` is the group's human name (the role title).
+   */
+  group?: { key: string; label: string };
+  /**
+   * A normalised subject used to merge near-duplicate items within the same group before grouping
+   * (F9): two requirements that reduce to the same text become one. Absent ⇒ never merged by text.
+   */
+  dedupeKey?: string;
+  /** On a collapsed group entry, how many source items it stands for (F9). 1/absent ⇒ not a group. */
+  groupCount?: number;
 };
 
 // ── The raw signals the queries collect (normalised; build.ts turns these into items) ───────────
@@ -56,6 +69,8 @@ export type InvestigationItem = {
 export type UnverifiedRequirementSignal = {
   requirementId: string;
   targetRoleId: string;
+  /** The target role's title, for grouping items by role in the default view (F9). */
+  targetRoleTitle: string;
   label: string;
   verdict: "gap" | "unknown";
   updatedAt: string;

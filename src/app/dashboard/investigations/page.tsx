@@ -6,6 +6,7 @@ import Stack from "@mui/material/Stack";
 import { createClient } from "@/lib/supabase/server";
 import { collectSignals } from "@/lib/investigations/signals";
 import { buildQueue } from "@/lib/investigations/build";
+import { collapseQueue } from "@/lib/investigations/grouping";
 import PageHeading from "@/components/PageHeading";
 import InvestigationsView from "./InvestigationsView";
 
@@ -23,7 +24,13 @@ const PAGE_SX = {
  */
 export const metadata: Metadata = { title: STATIC_TITLES.investigations };
 
-export default async function InvestigationsPage() {
+export default async function InvestigationsPage({
+  searchParams,
+}: {
+  // The view toggle lives in the URL (?all=1) so the page stays a Server Component: grouped by
+  // default (F9), fully itemised when the user asks to see everything. Next 16 passes it as a promise.
+  searchParams: Promise<{ all?: string }>;
+}) {
   const supabase = await createClient();
   const {
     data: { user },
@@ -32,8 +39,12 @@ export default async function InvestigationsPage() {
     redirect("/login");
   }
 
+  const showAll = (await searchParams).all === "1";
   const signals = await collectSignals(supabase, user.id);
-  const items = buildQueue(signals);
+  // The flat, fully-itemised queue is the "see all" view; the grouped view is the default so a
+  // single pasted JD folds into one per-role entry instead of a dozen-plus lines (F9).
+  const flat = buildQueue(signals);
+  const items = showAll ? flat : collapseQueue(flat);
 
   return (
     <Box sx={PAGE_SX}>
@@ -42,7 +53,12 @@ export default async function InvestigationsPage() {
           title="Investigations"
           subtitle="What to look into next, in priority order — drawn from your own evidence. Resolve the underlying item and it clears from this list."
         />
-        <InvestigationsView items={items} />
+        <InvestigationsView
+          items={items}
+          showAll={showAll}
+          groupedCount={collapseQueue(flat).length}
+          flatCount={flat.length}
+        />
       </Stack>
     </Box>
   );
