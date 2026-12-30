@@ -15,6 +15,7 @@ export default function SignupPage() {
       altHref="/login"
       altLinkLabel="Log in"
       oauthAction={signInWithGoogle}
+      nameField
     />
   );
 }

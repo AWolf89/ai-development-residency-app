@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { saveDisplayName, DisplayNameError } from "./save";
 
 export type ProfileState = {
   error?: string;
@@ -10,12 +11,12 @@ export type ProfileState = {
 };
 
 /**
- * Saves the signed-in user's own display name to their `profiles` row.
- *
- * Uses upsert (insert-or-update keyed on the user id) so it works whether or
- * not the auto-create-profile trigger has already made the row — for example
- * for accounts created before the trigger existed. Row-Level Security still
- * guarantees a user can only ever write their own row.
+ * Save the signed-in user's own display name, from the profile Edit dialog
+ * (build order 40). A thin boundary (Humble Object): it re-checks auth, delegates
+ * the validate-then-write to the {@link saveDisplayName} command, and maps its
+ * domain {@link DisplayNameError} to a message for the form's `useActionState`.
+ * Row-Level Security — enforced by the command writing only the user's own id —
+ * guarantees a user can only ever change their own name.
  */
 export async function updateDisplayName(
   _prevState: ProfileState | undefined,
@@ -30,17 +31,13 @@ export async function updateDisplayName(
     redirect("/login");
   }
 
-  const displayName = String(formData.get("display_name") ?? "").trim();
-
-  const { error } = await supabase
-    .from("profiles")
-    .upsert(
-      { id: user.id, display_name: displayName === "" ? null : displayName },
-      { onConflict: "id" }
-    );
-
-  if (error) {
-    return { error: error.message };
+  try {
+    await saveDisplayName(supabase, user.id, formData.get("display_name"));
+  } catch (err) {
+    if (err instanceof DisplayNameError) {
+      return { error: err.message };
+    }
+    throw err;
   }
 
   revalidatePath("/dashboard");

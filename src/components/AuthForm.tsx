@@ -13,6 +13,7 @@ import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import type { AuthState } from "@/lib/auth/actions";
+import { DISPLAY_NAME_MAX_LENGTH } from "@/lib/profile/identity";
 
 type AuthAction = (
   prevState: AuthState | undefined,
@@ -36,6 +37,12 @@ type AuthFormProps = {
   /** When set, render a "Forgot password?" link to this href. */
   forgotHref?: string;
   /**
+   * When true, render a required "Your name" field (sign-up only). The name is
+   * submitted with the same form as `display_name`, so the sign-up action saves
+   * it as the account's display name (build order 40).
+   */
+  nameField?: boolean;
+  /**
    * When set, render a "Continue with Google" button that submits to this
    * Server Action (ADR-0031). The button lives in its own form, since it must
    * not be nested inside the email/password form.
@@ -54,6 +61,7 @@ export default function AuthForm({
   initialNotice,
   forgotHref,
   oauthAction,
+  nameField,
 }: AuthFormProps) {
   const [state, formAction, pending] = useActionState(action, undefined);
   const errorMessage = state?.error ?? initialError;
@@ -73,6 +81,19 @@ export default function AuthForm({
 
         <Box component="form" action={formAction}>
           <Stack spacing={3}>
+            {nameField ? (
+              <TextField
+                name="display_name"
+                type="text"
+                label="Your name"
+                autoComplete="name"
+                required
+                fullWidth
+                slotProps={{
+                  htmlInput: { maxLength: DISPLAY_NAME_MAX_LENGTH },
+                }}
+              />
+            ) : null}
             <TextField
               name="email"
               type="email"

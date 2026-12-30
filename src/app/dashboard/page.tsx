@@ -29,6 +29,7 @@ import {
 } from "@/lib/target-roles/queries";
 import { buildTargetRoleQuickList } from "@/lib/target-roles/quick-list";
 import { accountDisplayName, accountInitial } from "@/lib/auth/account";
+import { resolveDisplayName, greetingHeading } from "@/lib/profile/identity";
 import PageHeading from "@/components/PageHeading";
 import StatusChip from "@/components/StatusChip";
 import ClaimsBrowser from "./ClaimsBrowser";
@@ -92,9 +93,11 @@ export default async function DashboardPage({
     buildQueue(await collectSignals(supabase, user.id))
   );
 
-  // The saved career summary (build order 46), read for the summary band. Generation and saving
-  // happen in the client region via split server actions; nothing is written on this read.
-  const { summary: savedSummary } = await getSavedSummary(supabase, user.id);
+  // The saved career summary (build order 46) and the editable profile display name (build order
+  // 40), read together from the one profile row. Generation and saving happen in the client region
+  // via split server actions; nothing is written on this read.
+  const { summary: savedSummary, displayName: profileName } =
+    await getSavedSummary(supabase, user.id);
 
   // Top demonstrated skills (build order 47): a derive-on-read projection over the framework
   // "skills" tags on each claim's supporting sources (ADR-0020). No skills table, no stored state.
@@ -137,15 +140,19 @@ export default async function DashboardPage({
     roleRequirements
   );
 
-  // The header account menu (build order 52): display name + avatar initial, taken only from the
-  // authenticated session (never another user's identity).
-  const displayName = accountDisplayName(user);
+  // The account's identity (build order 40/52), taken only from the authenticated session (never
+  // another user's). `resolvedName` is the best *actual* name — the editable profile name, else
+  // the name a Google sign-in carried — used to greet in the header; `null` when none exists, so
+  // the greeting falls back gracefully. The account-menu label still falls back to the email, then
+  // "Account", so it is never empty. The Edit dialog is pre-filled with the profile/Google name.
+  const resolvedName = resolveDisplayName(profileName, user);
+  const menuLabel = resolvedName ?? accountDisplayName(user);
 
   return (
     <Box sx={PAGE_SX}>
       <Stack spacing={4}>
         <PageHeading
-          title="Career Profile"
+          title={greetingHeading(resolvedName)}
           subtitle={summaryLine(summary)}
           action={
             <Stack
@@ -161,8 +168,9 @@ export default async function DashboardPage({
               </Button>
               <ExportButton />
               <AccountMenu
-                displayName={displayName}
-                initial={accountInitial(displayName)}
+                displayName={menuLabel}
+                initial={accountInitial(menuLabel)}
+                currentName={profileName ?? resolvedName ?? ""}
               />
             </Stack>
           }

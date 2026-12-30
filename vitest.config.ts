@@ -154,6 +154,11 @@ export default defineConfig({
         "src/lib/target-roles/quick-list.ts",
         "src/lib/investigations/presentation.ts",
         "src/lib/auth/account.ts",
+        // Signup-once display name + read-only identity (build order 40) — pure identity
+        // helpers (validation, name resolution, header greeting) and the DI write command.
+        // The Server Actions and the dialog/menu components are logic-free boundaries.
+        "src/lib/profile/identity.ts",
+        "src/lib/profile/save.ts",
         // Persisted project brief — pure FSM core, grounding, deterministic assembler, store/freshness
         // logic, builder, consumption helper, and prompt (card 37.1–37.6, ADR-0039). The server-only
         // boundary (brief/repository.ts) binds the real model call + Supabase store and is a
