@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { validateCredentials, validatePassword } from "@/lib/auth/validation";
+import { validateDisplayName } from "@/lib/profile/identity";
 import { setSessionMarker, clearSessionMarker } from "@/lib/auth/marker";
 import {
   allowedHostsFromSiteUrl,
@@ -56,8 +57,21 @@ export async function signup(
     return { error: result.error };
   }
 
+  // Capture the display name at account creation (build order 40). It travels as
+  // user metadata on sign-up; the `handle_new_user` DB trigger copies
+  // `raw_user_meta_data->>'display_name'` into the user's own `profiles` row, so
+  // the name is persisted with no extra write here. (Google sign-ups go through
+  // `signInWithGoogle` instead and carry their name in auth metadata.)
+  const nameResult = validateDisplayName(formData.get("display_name"));
+  if (!nameResult.ok) {
+    return { error: nameResult.error };
+  }
+
   const supabase = await createClient();
-  const { data, error } = await supabase.auth.signUp(result.value);
+  const { data, error } = await supabase.auth.signUp({
+    ...result.value,
+    options: { data: { display_name: nameResult.value } },
+  });
   if (error) {
     return { error: error.message };
   }
